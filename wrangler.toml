@@ -1,0 +1,7 @@
+name="3g-atelier"
+compatibility_date="2026-12-01"
+pages_build_output_dir="dist"
+[[d1_databases]]
+binding="DB"
+database_name="atelier"
+database_id="51592b49-899e-4138-98c6-4a0dd8cfc654"
