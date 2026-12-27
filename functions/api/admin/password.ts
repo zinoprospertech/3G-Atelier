@@ -24,10 +24,10 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
   if (
     typeof body.currentPassword !== "string" ||
     typeof body.newPassword !== "string" ||
-    body.newPassword.length < 32 ||
+    body.newPassword.length < 8 ||
     body.newPassword.length > 256
   ) {
-    return jsonResponse({ message: "New passwords must be between 32 and 256 characters." }, 400);
+    return jsonResponse({ message: "New passwords must be between 8 and 256 characters." }, 400);
   }
 
   try {

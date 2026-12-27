@@ -338,12 +338,12 @@ export default function Admin() {
             />
           </label>
           <label className="block">
-            New password (32+ random characters)
+            New password (8+ characters)
             <input
               className="field"
               type={showNewPassword ? "text" : "password"}
               autoComplete="new-password"
-              minLength={32}
+              minLength={8}
               maxLength={256}
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
@@ -884,12 +884,12 @@ function RoleManager({ session }: { session: CmsSession }) {
           />
         </label>
         <label className="block max-w-md">
-          Initial password (32+ random characters)
+          Initial password (8+ characters)
           <input
             className="field"
             type={showAdminPassword ? "text" : "password"}
             autoComplete="new-password"
-            minLength={32}
+            minLength={8}
             maxLength={256}
             value={adminPassword}
             onChange={(event) => setAdminPassword(event.target.value)}

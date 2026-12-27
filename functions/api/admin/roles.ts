@@ -41,10 +41,10 @@ async function saveAdmin(
     typeof emailValue !== "string" ||
     typeof roleIdValue !== "string" ||
     typeof passwordValue !== "string" ||
-    passwordValue.length < 32 ||
+    passwordValue.length < 8 ||
     passwordValue.length > 256
   ) {
-    return jsonResponse({ message: "Enter an email, role, and a password of at least 32 characters." }, 400);
+    return jsonResponse({ message: "Enter an email, role, and a password of at least 8 characters." }, 400);
   }
   const email = emailValue.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

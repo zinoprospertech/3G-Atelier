@@ -16,7 +16,7 @@ The admin interface is at `/admin`. It uses individual password accounts and sig
 
 1. Set random `CMS_SESSION_SECRET` and `CMS_PASSWORD_PEPPER` values, each at least 32 characters, as Pages secrets. Keep the pepper stable; changing it requires resetting admin passwords.
 2. The initial owner account is provisioned in D1 for the confirmed owner email. Sign in at `/admin` with the initial password provided during setup, then change it immediately.
-3. Add co-admins from **Admins & roles**. Set a strong initial password for each and share it with them privately. They can change it after signing in.
+3. Passwords must be at least 8 characters. Add co-admins from **Admins & roles** and share their initial passwords privately; they can change them after signing in.
 4. Use the CMS to edit content and upload images. Images are stored in the existing D1 database and limited to 1 MiB each. Stay within Cloudflare's free D1 limits; uploads stop if those limits are reached.
 
 For local development, set `CMS_DEV_EMAIL` in `.dev.vars`; `npm run dev:full` enables a development-only identity bypass for that local run. Never set `CMS_LOCAL_DEV` in the Cloudflare Pages project. Set both random auth secrets in `.dev.vars` if you also want to test password sign-in.
