@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useState,
@@ -23,6 +25,13 @@ import {
   X,
 } from "lucide-react";
 import {
+  FormsEditor,
+  NavigationEditor,
+  PagesEditor,
+  SeoEditor,
+} from "../components/admin/ContentSectionEditors";
+import RichText from "../components/RichText";
+import {
   cmsPermissions,
   type CmsAdmin,
   type CmsPermission,
@@ -34,6 +43,8 @@ import {
 } from "../cms";
 import { useContent } from "../data/content-context";
 import { defaultContent } from "../data/default-content";
+
+const RichTextEditor = lazy(() => import("../components/admin/RichTextEditor"));
 
 type ApiError = { message?: string };
 type Submission = {
@@ -135,6 +146,7 @@ export default function Admin() {
   const [activeSection, setActiveSection] = useState<CmsSection>("site");
   const [activePanel, setActivePanel] = useState<AdminPanel>("overview");
   const [draft, setDraft] = useState("");
+  const [draftSection, setDraftSection] = useState<CmsSection>("site");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -253,6 +265,7 @@ export default function Admin() {
 
   useEffect(() => {
     setDraft(JSON.stringify(content[activeSection], null, 2));
+    setDraftSection(activeSection);
     if (activeSection === "site") setSiteDraft(content.site);
   }, [activeSection, content]);
 
@@ -260,6 +273,14 @@ export default function Admin() {
     const updated = { ...siteDraft, [key]: value };
     setSiteDraft(updated);
     setDraft(JSON.stringify(updated, null, 2));
+    setDraftSection("site");
+    setMessage("Unsaved changes — save to publish them.");
+  }
+
+  function updateSectionDraft(value: unknown) {
+    setDraft(JSON.stringify(value, null, 2));
+    setDraftSection(activeSection);
+    setMessage("Unsaved changes — save to publish them.");
   }
 
   const allowedSections = session
@@ -278,10 +299,23 @@ export default function Admin() {
   }, [activeSection, session]);
 
   async function saveContent() {
+    if (draftSection !== activeSection) {
+      setMessage("Please wait for this section to finish loading.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
       const value: unknown = JSON.parse(draft);
+      if (activeSection === "navigation" && Array.isArray(value)) {
+        const navigation = value as SiteContent["navigation"];
+        if (navigation.some((item) => !item.path.startsWith("/") || !item.label.trim())) {
+          throw new Error("Every navigation item needs a label and a page path beginning with /.");
+        }
+        if (new Set(navigation.map((item) => item.path)).size !== navigation.length) {
+          throw new Error("Each navigation item must use a unique page path.");
+        }
+      }
       await api("/api/admin/content", {
         method: "PUT",
         body: JSON.stringify({ section: activeSection, value }),
@@ -424,15 +458,20 @@ export default function Admin() {
               <div className="cms-content-heading">
                 <div>
                   <h2>{sections.find(({ id }) => id === activeSection)?.label}</h2>
-                  <p>{activeSection === "catalog" || activeSection === "gallery"
-                    ? "Create, edit, and remove items shown on your public website."
-                    : "Update this content and save to publish it to the public website."}</p>
+                  <p>
+                    {activeSection === "navigation"
+                      ? "Arrange menu links with simple page paths and labels."
+                      : activeSection === "pages"
+                        ? "Edit each page with structured fields and rich-text formatting."
+                        : activeSection === "forms"
+                          ? "Update form headings, field labels, and rich-text introductions."
+                          : activeSection === "seo"
+                            ? "Manage titles, search descriptions, and preview images by page."
+                            : activeSection === "catalog" || activeSection === "gallery"
+                              ? "Create, edit, and remove items shown on your public website."
+                              : "Update your atelier details and save them to the public website."}
+                  </p>
                 </div>
-                {activeSection !== "catalog" && activeSection !== "gallery" && (
-                  <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
-                    {busy ? "Saving…" : "Save changes"}
-                  </button>
-                )}
               </div>
               {activeSection === "site" ? (
                 <div className="cms-form-grid">
@@ -455,64 +494,46 @@ export default function Admin() {
                       )}
                     </label>
                   ))}
-                  <div className="cms-save-row">
-                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
-                      {busy ? "Saving…" : "Save changes"}
-                    </button>
-                    <span role="status">{message}</span>
-                  </div>
                 </div>
               ) : activeSection === "catalog" ? (
-                <>
-                  <ProductEditor
-                    catalog={parseDraft<SiteContent["catalog"]>(draft, content.catalog)}
-                    onChange={(value) => {
-                      setDraft(JSON.stringify(value, null, 2));
-                      setMessage("Unsaved changes — save to publish them.");
-                    }}
-                  />
-                  <div className="cms-save-row">
-                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
-                      {busy ? "Saving…" : "Save products"}
-                    </button>
-                    <span role="status">{message}</span>
-                  </div>
-                  <MediaManager permission="catalog" onMessage={setMessage} />
-                </>
+                <ProductEditor
+                  catalog={parseDraft<SiteContent["catalog"]>(draft, content.catalog)}
+                  onChange={updateSectionDraft}
+                />
               ) : activeSection === "gallery" ? (
-                <>
-                  <GalleryEditor
-                    gallery={parseDraft<SiteContent["gallery"]>(draft, content.gallery)}
-                    onChange={(value) => {
-                      setDraft(JSON.stringify(value, null, 2));
-                      setMessage("Unsaved changes — save to publish them.");
-                    }}
-                  />
-                  <div className="cms-save-row">
-                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
-                      {busy ? "Saving…" : "Save gallery"}
-                    </button>
-                    <span role="status">{message}</span>
-                  </div>
-                  <MediaManager permission="gallery" onMessage={setMessage} />
-                </>
+                <GalleryEditor
+                  gallery={parseDraft<SiteContent["gallery"]>(draft, content.gallery)}
+                  onChange={updateSectionDraft}
+                />
+              ) : activeSection === "navigation" ? (
+                <NavigationEditor
+                  navigation={parseDraft<SiteContent["navigation"]>(draft, content.navigation)}
+                  onChange={updateSectionDraft}
+                />
+              ) : activeSection === "pages" ? (
+                <PagesEditor
+                  pages={parseDraft<SiteContent["pages"]>(draft, content.pages)}
+                  onChange={updateSectionDraft}
+                />
+              ) : activeSection === "forms" ? (
+                <FormsEditor
+                  forms={parseDraft<SiteContent["forms"]>(draft, content.forms)}
+                  onChange={updateSectionDraft}
+                />
               ) : (
-                <>
-                  <p className="cms-editor-hint">Advanced editor: keep the existing fields and use valid JSON.</p>
-                  <textarea
-                    aria-label={`${activeSection} content JSON`}
-                    className="cms-input cms-json-editor"
-                    spellCheck={false}
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                  />
-                  <div className="cms-save-row">
-                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
-                      {busy ? "Saving…" : "Save changes"}
-                    </button>
-                    <span role="status">{message}</span>
-                  </div>
-                </>
+                <SeoEditor
+                  seo={parseDraft<SiteContent["seo"]>(draft, content.seo)}
+                  onChange={updateSectionDraft}
+                />
+              )}
+              <div className="cms-save-row">
+                <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy || draftSection !== activeSection}>
+                  {busy ? "Saving…" : activeSection === "catalog" ? "Save products" : activeSection === "gallery" ? "Save gallery" : "Save changes"}
+                </button>
+                <span role="status">{message}</span>
+              </div>
+              {(activeSection === "catalog" || activeSection === "gallery") && (
+                <MediaManager permission={activeSection} onMessage={setMessage} />
               )}
             </section>
           )}
@@ -581,6 +602,7 @@ function PanelButton({
 function parseDraft<T>(draft: string, fallback: T): T {
   try {
     const parsed: unknown = JSON.parse(draft);
+    if (Array.isArray(fallback)) return Array.isArray(parsed) ? parsed as T : fallback;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
     const record = parsed as Record<string, unknown>;
     for (const [key, expected] of Object.entries(fallback as Record<string, unknown>)) {
@@ -780,7 +802,12 @@ function ProductEditor({
             <label className="cms-field-label">Product name<input className="cms-input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} maxLength={120} required /></label>
             <label className="cms-field-label">Price<input className="cms-input" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} maxLength={80} placeholder="e.g. ₦45,000" required /></label>
             <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
-            <label className="cms-field-label cms-field-wide">Description<textarea className="cms-input" value={form.desc} onChange={(event) => setForm({ ...form, desc: event.target.value })} maxLength={2000} rows={3} required /></label>
+            <div className="cms-field-label cms-field-wide cms-rich-field">
+              <span>Description</span>
+              <Suspense fallback={<div className="cms-rich-text-editor">Loading rich-text editor…</div>}>
+                <RichTextEditor key={editingId ?? "new-product"} value={form.desc} onChange={(desc) => setForm({ ...form, desc })} label="Product description" />
+              </Suspense>
+            </div>
           </div>
           <div className="cms-inline-actions"><button className="cms-primary-button">{editingId ? "Save product" : "Add product"}</button><button type="button" className="cms-text-button" onClick={() => setFormOpen(false)}>Cancel</button></div>
         </form>
@@ -792,7 +819,7 @@ function ProductEditor({
               <img src={product.img} alt="" />
               <div className="cms-item-details">
                 <div className="cms-item-title"><h3>{product.name}</h3><strong>{product.price}</strong></div>
-                <p>{product.desc}</p>
+                <RichText value={product.desc} className="cms-item-rich-description" />
                 <div className="cms-item-actions"><button className="cms-text-button" onClick={() => startEdit(product)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeProduct(product)}><Trash2 size={15} /> Remove</button></div>
               </div>
             </article>

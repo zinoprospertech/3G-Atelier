@@ -337,6 +337,20 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
 
   if (!matches(defaultContent[section], value)) return false;
 
+  if (section === "navigation") {
+    const navigation = value as SiteContent["navigation"];
+    const paths = navigation.map((item) => item.path);
+    return (
+      navigation.every(
+        (item) =>
+          item.path.startsWith("/") &&
+          item.path === item.path.trim() &&
+          item.label.trim().length > 0,
+      ) &&
+      new Set(paths).size === paths.length
+    );
+  }
+
   const safeImage = (source: unknown) => {
     if (typeof source !== "string") return false;
     if (source.startsWith("/images/") || source.startsWith("/api/media?key=uploads%2F")) return true;

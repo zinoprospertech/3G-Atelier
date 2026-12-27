@@ -1,4 +1,4 @@
-import{useEffect,useRef,useState,FormEvent}from"react";import{forms}from"../schema";import{useContent}from"../data/content-context";import type{FormKey}from"../cms";
+import{useEffect,useRef,useState,FormEvent}from"react";import{forms}from"../schema";import{useContent}from"../data/content-context";import type{FormKey}from"../cms";import RichText from "./RichText";
 declare global{interface Window{turnstile?:any}}
 export default function Form({type,initial={}}:{type:FormKey;initial?:Record<string,string>}){
 const{content}=useContent(),f=forms[type],copy=content.forms[type],box=useRef<HTMLDivElement>(null),id=useRef<string>(undefined),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false);
@@ -6,6 +6,6 @@ useEffect(()=>{const t=setInterval(()=>{if(window.turnstile&&box.current){clearI
 async function send(e:FormEvent<HTMLFormElement>){e.preventDefault();const el=e.currentTarget;setBusy(true);setMsg("");
 try{const r=await fetch("/api/"+type,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(el)))});const j=await r.json() as{message:string};setMsg(j.message);if(r.ok)el.reset()}catch{setMsg("Not sent. Check your connection and try again, or message us on WhatsApp.")}
 window.turnstile?.reset(id.current);setBusy(false)}
-return <form onSubmit={send} className="max-w-xl space-y-3"><h2>{copy.title}</h2><p>{copy.intro}</p>
+return <form onSubmit={send} className="max-w-xl space-y-3"><h2>{copy.title}</h2><RichText value={copy.intro}/>
 {f.fields.map(([n,l,t="text",req,opts])=>{const label=copy.labels[n]||l;return t==="stars"?<fieldset key={n}><legend>{label}</legend><div className="flex gap-3">{opts!.map(o=><label key={o}><input type="radio" name={n} value={o} required={req}/> {o}★</label>)}</div></fieldset>:<label key={n} className="block">{label}{req&&" (required)"}{t==="select"?<select name={n} className="field">{opts!.map(o=><option key={o}>{o}</option>)}</select>:t==="textarea"?<textarea name={n} required={req} maxLength={2000} className="field"/>:<input name={n} type={t} required={req} maxLength={200} defaultValue={initial[n]} className="field"/>}</label>})}
 <input name="website" tabIndex={-1} autoComplete="off" aria-hidden className="hidden"/><div ref={box}/><button className="btn" disabled={busy}>{busy?"Sending…":copy.button}</button><p role="status">{msg}</p></form>}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -10,9 +10,10 @@ import {
 import { Menu } from "lucide-react";
 import { useContent, ContentProvider } from "./data/content-context";
 import { About, Book, Gallery, Home, Privacy, Sewing } from "./pages";
-import Admin from "./pages/Admin";
 import Form from "./components/Form";
 import "./index.css";
+
+const Admin = lazy(() => import("./pages/Admin"));
 
 function PublicSite() {
   const { content } = useContent();
@@ -89,7 +90,10 @@ function PublicSite() {
 function App() {
   return (
     <Routes>
-      <Route path="/admin/*" element={<Admin />} />
+      <Route
+        path="/admin/*"
+        element={<Suspense fallback={<main className="cms-login">Loading CMS…</main>}><Admin /></Suspense>}
+      />
       <Route path="*" element={<PublicSite />} />
     </Routes>
   );

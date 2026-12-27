@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useContent } from "../data/content-context";
 import { waLink } from "../data/site";
 import Form from "../components/Form";
+import RichText from "../components/RichText";
 
 function Page({ children }: { children: ReactNode }) {
   const { content } = useContent();
@@ -28,7 +29,7 @@ function Items({ list }: { list: Array<{ title: string; body: string }> }) {
       {list.map(({ title, body }) => (
         <div key={title}>
           <h3>{title}</h3>
-          <p>{body}</p>
+          <RichText value={body} />
         </div>
       ))}
     </div>
@@ -75,15 +76,15 @@ export function Home() {
         )}
       </div>
       <h2>{page.signatureTitle}</h2>
-      <p>{page.signatureBody}</p>
+      <RichText value={page.signatureBody} />
       <h2>{page.whoTitle}</h2>
-      <p>{page.whoBody}</p>
+      <RichText value={page.whoBody} />
       <h2>{page.offersTitle}</h2>
       <Items list={page.offers} />
       <h2>{page.reasonsTitle}</h2>
       <Items list={page.reasons} />
       <h2>{page.ctaTitle}</h2>
-      <p className="mb-4">{page.ctaBody}</p>
+      <RichText value={page.ctaBody} className="mb-4" />
       <Link className="btn" to="/contact-page">{page.ctaLabel}</Link>
     </Page>
   );
@@ -101,8 +102,9 @@ export function About() {
         className="my-6 max-h-[30rem] w-full object-cover"
       />
       <div className="max-w-2xl space-y-4">
-        {page.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-        <p><strong>{page.missionTitle}</strong> {page.mission}</p>
+        {page.paragraphs.map((paragraph, index) => <RichText key={index} value={paragraph} />)}
+        <p><strong>{page.missionTitle}</strong></p>
+        <RichText value={page.mission} />
       </div>
     </Page>
   );
@@ -156,7 +158,7 @@ export function Gallery() {
               />
             </button>
             <h3>{product.name}</h3>
-            <p>{product.desc}</p>
+            <RichText value={product.desc} />
             <p className="my-2 font-bold">{product.price}</p>
             <a
               className="btn"
@@ -217,7 +219,7 @@ export function Privacy() {
   return (
     <Page>
       <h1>{content.pages.privacy.title}</h1>
-      <p>{content.pages.privacy.body}</p>
+      <RichText value={content.pages.privacy.body} />
     </Page>
   );
 }
