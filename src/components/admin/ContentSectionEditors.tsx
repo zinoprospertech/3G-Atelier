@@ -1,7 +1,9 @@
 import { lazy, Suspense, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { FormCopy, FormKey, SiteContent, SitePageSetting } from "../../cms";
+import RichText from "../RichText";
 import { defaultContent } from "../../data/default-content";
+import ImageUploadField from "./ImageUploadField";
 const RichTextEditor = lazy(() => import("./RichTextEditor"));
 
 const formKeys: FormKey[] = ["orders", "feedback", "registrations", "newsletter"];
@@ -11,6 +13,93 @@ const formLabels: Record<FormKey, string> = {
   registrations: "Registrations",
   newsletter: "Newsletter",
 };
+
+const editablePages = [
+  { id: "home", label: "Home", path: "/", description: "The welcome page visitors see first." },
+  { id: "about", label: "About", path: "/about", description: "Your atelier story, photo, and mission." },
+  { id: "services", label: "Services", path: "/services", description: "Service cards shown on both Home and Services." },
+  { id: "sewing", label: "Sewing Room", path: "/the-sewing-room", description: "Your advice sections and tutorial link." },
+  { id: "gallery", label: "Gallery", path: "/gallery", description: "The gallery page headings; images are managed in Gallery." },
+  { id: "contact", label: "Contact", path: "/contact-page", description: "The fitting page heading above its forms." },
+  { id: "privacy", label: "Privacy", path: "/privacy", description: "The privacy page title and policy text." },
+] as const;
+
+type EditablePageId = (typeof editablePages)[number]["id"];
+
+const pageFieldDescriptions: Record<string, string> = {
+  "home.welcome": "The large headline at the top of the Home page.",
+  "home.tagline": "The short line displayed directly under the Home headline.",
+  "home.collectionCta": "The Home page button label that opens the Gallery.",
+  "home.signatureTitle": "The heading above the atelier’s signature introduction.",
+  "home.signatureBody": "The introductory text directly below the signature heading.",
+  "home.whoTitle": "The heading above the 'Who We Are' story.",
+  "home.whoBody": "The atelier story shown below 'Who We Are'.",
+  "home.offersTitle": "The heading above the service cards on the Home page.",
+  "home.reasonsTitle": "The heading above the reasons customers choose the atelier.",
+  "home.reasons": "The short benefit cards shown near the bottom of the Home page.",
+  "home.ctaTitle": "The final call-to-action heading on the Home page.",
+  "home.ctaBody": "The supporting sentence below the final call-to-action heading.",
+  "home.ctaLabel": "The final Home page button label; it opens the fitting page.",
+  "about.heading": "The main heading at the top of the About page.",
+  "about.image": "The large photo displayed below the About page heading.",
+  "about.paragraphs": "The story paragraphs displayed below the About page photo.",
+  "about.missionTitle": "The short label immediately before the mission statement.",
+  "about.mission": "The mission statement at the end of the About page.",
+  "sewing.heading": "The main heading at the top of the Sewing Room page.",
+  "sewing.sections": "The advice sections and their tip cards on the Sewing Room page.",
+  "sewing.tutorialUrl": "The YouTube embed URL shown in the Tutorials section.",
+  "gallery.heading": "The main heading above products and images on the Gallery page.",
+  "gallery.mediaHeading": "The heading above the gallery image collection.",
+  "contact.heading": "The heading above the fitting and inquiry forms.",
+  "privacy.title": "The main heading on the Privacy page and its footer link.",
+  "privacy.body": "The policy text displayed beneath the Privacy page heading.",
+};
+
+const pageFieldLabels: Record<string, string> = {
+  "home.welcome": "Home headline",
+  "home.tagline": "Headline subtitle",
+  "home.collectionCta": "Gallery button text",
+  "home.signatureTitle": "Signature section heading",
+  "home.signatureBody": "Signature introduction",
+  "home.whoTitle": "Who we are heading",
+  "home.whoBody": "Who we are introduction",
+  "home.offersTitle": "Service section heading",
+  "home.reasonsTitle": "Why choose us heading",
+  "home.reasons": "Customer benefits",
+  "home.ctaTitle": "Fitting invitation heading",
+  "home.ctaBody": "Fitting invitation text",
+  "home.ctaLabel": "Fitting button text",
+  "about.heading": "About page heading",
+  "about.image": "About page photo",
+  "about.paragraphs": "Atelier story",
+  "about.missionTitle": "Mission label",
+  "about.mission": "Mission statement",
+  "sewing.heading": "Sewing Room heading",
+  "sewing.sections": "Advice sections and tips",
+  "sewing.tutorialUrl": "YouTube tutorial embed URL",
+  "gallery.heading": "Gallery page heading",
+  "gallery.mediaHeading": "Gallery images heading",
+  "contact.heading": "Fitting page heading",
+  "privacy.title": "Privacy page heading",
+  "privacy.body": "Privacy policy text",
+};
+
+const editablePageLabels: Record<string, string> = Object.fromEntries(
+  editablePages.map(({ id, label }) => [id, label]),
+);
+
+function pageFieldDescription(path: string[], label: string) {
+  const pageKey = path[0];
+  const fieldKey = path[1];
+  const exactDescription = pageFieldDescriptions[`${pageKey}.${fieldKey}`];
+  if (exactDescription && path.length === 2) return exactDescription;
+  if (path.includes("paragraphs")) return `A story paragraph displayed on the ${editablePageLabels[pageKey] ?? "site"} page.`;
+  if (path.includes("items")) return `${label} appears in a tip card on the Sewing Room page.`;
+  if (path.includes("reasons")) return `${label} appears in a benefit card on the Home page.`;
+  if (path.includes("offers")) return `${label} appears in service cards on both Home and Services.`;
+  if (exactDescription) return `${label} is part of ${exactDescription.charAt(0).toLowerCase()}${exactDescription.slice(1)}.`;
+  return `Shown in the ${editablePageLabels[pageKey] ?? "site"} page content.`;
+}
 
 function isServiceOffers(value: unknown): value is SiteContent["pages"]["home"]["offers"] {
   return Array.isArray(value) && value.every((offer) =>
@@ -241,25 +330,32 @@ function isUrlField(field: string) {
   return ["image", "img", "map", "logo", "tutorialUrl"].includes(field);
 }
 
+function isImageField(field: string) {
+  return ["image", "img"].includes(field);
+}
+
 function ContentValueEditor({
   label,
   path,
   value,
   template,
+  helpText,
   onChange,
 }: {
   label: string;
   path: string[];
   value: unknown;
   template: unknown;
+  helpText?: string;
   onChange: (value: unknown) => void;
 }) {
+  const guidance = helpText ?? pageFieldDescription(path, label);
   if (Array.isArray(value)) {
     const itemTemplate = Array.isArray(template) ? template[0] : undefined;
     return (
       <div className="cms-array-field">
         <div className="cms-array-heading">
-          <strong>{label}</strong>
+          <div><strong>{label}</strong><small className="cms-field-help">{guidance}</small></div>
           <button className="cms-text-button" type="button" onClick={() => onChange([...value, blankValue(itemTemplate)])}><Plus size={15} /> Add {label.endsWith("s") ? label.slice(0, -1).toLowerCase() : label.toLowerCase()}</button>
         </div>
         {value.map((item, index) => (
@@ -273,6 +369,7 @@ function ContentValueEditor({
               path={[...path, String(index)]}
               value={item}
               template={itemTemplate}
+              helpText={pageFieldDescription([...path, String(index)], labelForItem(label, index))}
               onChange={(next) => onChange(value.map((entry, itemIndex) => itemIndex === index ? next : entry))}
             />
           </article>
@@ -289,6 +386,7 @@ function ContentValueEditor({
     return (
       <fieldset className="cms-structured-object">
         {path.length > 1 && <legend>{label}</legend>}
+        {path.length > 1 && <p className="cms-field-help">{guidance}</p>}
         <div className="cms-object-fields">
           {Object.entries(record).map(([key, child]) => (
             <ContentValueEditor
@@ -297,6 +395,7 @@ function ContentValueEditor({
               path={[...path, key]}
               value={child}
               template={templateRecord[key]}
+              helpText={pageFieldDescription([...path, key], labelFromKey(key))}
               onChange={(next) => onChange({ ...record, [key]: next })}
             />
           ))}
@@ -306,10 +405,22 @@ function ContentValueEditor({
   }
 
   if (typeof value === "string") {
+    if (isImageField(path[path.length - 1])) {
+      return (
+        <ImageUploadField
+          label={label}
+          value={value}
+          permission="pages_navigation"
+          description={guidance}
+          onChange={onChange}
+        />
+      );
+    }
     if (isRichText(path)) {
       return (
         <div className="cms-field-label cms-rich-field">
           <span>{label}</span>
+          <small className="cms-field-help">{guidance}</small>
           <Suspense fallback={<div className="cms-rich-text-editor">Loading rich-text editor…</div>}>
             <RichTextEditor value={value} onChange={onChange} label={label} />
           </Suspense>
@@ -318,23 +429,26 @@ function ContentValueEditor({
     }
     const multiline = value.length > 100 || ["address", "description"].includes(path[path.length - 1]);
     return (
-      <label className="cms-field-label">
-        {label}
-        {multiline && !isUrlField(path[path.length - 1]) ? (
-          <textarea className="cms-input" value={value} onChange={(event) => onChange(event.target.value)} rows={3} />
-        ) : (
-          <input className="cms-input" type="text" value={value} onChange={(event) => onChange(event.target.value)} />
-        )}
-      </label>
+      <div className="cms-field-label">
+        <label>
+          {label}
+          {multiline && !isUrlField(path[path.length - 1]) ? (
+            <textarea className="cms-input" value={value} onChange={(event) => onChange(event.target.value)} rows={3} />
+          ) : (
+            <input className="cms-input" type="text" value={value} onChange={(event) => onChange(event.target.value)} />
+          )}
+        </label>
+        <small className="cms-field-help">{guidance}</small>
+      </div>
     );
   }
 
   if (typeof value === "number") {
-    return <label className="cms-field-label">{label}<input className="cms-input" type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
+    return <label className="cms-field-label">{label}<input className="cms-input" type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} /><small className="cms-field-help">{guidance}</small></label>;
   }
 
   if (typeof value === "boolean") {
-    return <label className="cms-checkbox-label"><input type="checkbox" checked={value} onChange={(event) => onChange(event.target.checked)} />{label}</label>;
+    return <label className="cms-checkbox-label"><input type="checkbox" checked={value} onChange={(event) => onChange(event.target.checked)} />{label}<small className="cms-field-help">{guidance}</small></label>;
   }
 
   return null;
@@ -342,36 +456,103 @@ function ContentValueEditor({
 
 function PageGroup({
   pageKey,
-  page,
+  pages,
   onChange,
 }: {
   pageKey: string;
-  page: unknown;
-  onChange: (value: unknown) => void;
+  pages: SiteContent["pages"];
+  onChange: (value: SiteContent["pages"]) => void;
 }) {
-  const [open, setOpen] = useState(pageKey === "home");
   const template = defaultContent.pages[pageKey as keyof SiteContent["pages"]];
-  const pageRecord = page as Record<string, unknown>;
+  const pageRecord = pages[pageKey as keyof SiteContent["pages"]] as unknown as Record<string, unknown>;
   const templateRecord = template as Record<string, unknown>;
 
   return (
-    <details className="cms-page-group" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{labelFromKey(pageKey)}</summary>
-      {open && (
-        <div className="cms-page-fields">
-          {Object.entries(pageRecord).filter(([key]) => pageKey !== "home" || key !== "offers").map(([key, value]) => (
+    <div className="cms-page-fields">
+      {Object.entries(pageRecord)
+        .filter(([key]) => (key !== "title" || pageKey === "privacy") && (pageKey !== "home" || key !== "offers"))
+        .map(([key, value]) => {
+          const label = pageFieldLabels[`${pageKey}.${key}`] ?? labelFromKey(key);
+          return (
             <ContentValueEditor
               key={key}
-              label={labelFromKey(key)}
+              label={label}
               path={[pageKey, key]}
               value={value}
               template={templateRecord[key]}
-              onChange={(next) => onChange({ ...pageRecord, [key]: next })}
+              helpText={pageFieldDescriptions[`${pageKey}.${key}`] ?? pageFieldDescription([pageKey, key], label)}
+              onChange={(next) => onChange({
+                ...pages,
+                [pageKey]: { ...pageRecord, [key]: next },
+              } as SiteContent["pages"])}
             />
-          ))}
-        </div>
-      )}
-    </details>
+          );
+        })}
+    </div>
+  );
+}
+
+function PagePreview({
+  pageId,
+  pages,
+}: {
+  pageId: EditablePageId;
+  pages: SiteContent["pages"];
+}) {
+  const home = pages.home;
+  const sectionTitle = editablePages.find(({ id }) => id === pageId);
+
+  return (
+    <aside className="cms-page-preview-panel" aria-live="polite">
+      <div className="cms-page-preview-heading">
+        <div><span className="cms-eyebrow">LIVE DRAFT PREVIEW</span><h3>{sectionTitle?.label}</h3></div>
+        <code>{sectionTitle?.path}</code>
+      </div>
+      <div className="cms-page-preview">
+        {pageId === "home" && (
+          <>
+            <div className="cms-preview-hero"><h1>{home.welcome}</h1><p>{home.tagline}</p><span>{home.collectionCta}</span></div>
+            <h2>{home.signatureTitle}</h2><RichText value={home.signatureBody} />
+            <h2>{home.whoTitle}</h2><RichText value={home.whoBody} />
+            <h2>{home.offersTitle}</h2>
+            <div className="cms-preview-cards">{home.offers.filter((item) => item.published).map((item, index) => <article key={`${item.title}-${index}`}><h3>{item.title}</h3><RichText value={item.body} /></article>)}</div>
+            <h2>{home.reasonsTitle}</h2>
+            <div className="cms-preview-cards">{home.reasons.map((item, index) => <article key={`${item.title}-${index}`}><h3>{item.title}</h3><RichText value={item.body} /></article>)}</div>
+            <h2>{home.ctaTitle}</h2><RichText value={home.ctaBody} /><span className="cms-preview-button">{home.ctaLabel}</span>
+          </>
+        )}
+        {pageId === "about" && (
+          <>
+            <h1>{pages.about.heading}</h1>
+            {pages.about.image && <img className="cms-preview-feature-image" src={pages.about.image} alt="About page draft" />}
+            {pages.about.paragraphs.map((paragraph, index) => <RichText key={index} value={paragraph} />)}
+            <p><strong>{pages.about.missionTitle}</strong></p><RichText value={pages.about.mission} />
+          </>
+        )}
+        {pageId === "services" && (
+          <>
+            <h1>Services</h1><p>Thoughtful design, expert tailoring, and personal styling for every occasion.</p>
+            <div className="cms-preview-cards">{home.offers.filter((item) => item.published).map((item, index) => <article key={`${item.title}-${index}`}><h2>{item.title}</h2><RichText value={item.body} /><span className="cms-preview-button">Request a fitting</span></article>)}</div>
+            <p className="cms-preview-note">These service cards also appear in the Home page’s “{home.offersTitle}” section.</p>
+          </>
+        )}
+        {pageId === "sewing" && (
+          <>
+            <h1>{pages.sewing.heading}</h1>
+            {pages.sewing.sections.map((section, index) => <section key={`${section.title}-${index}`}><h2>{section.title}</h2><div className="cms-preview-cards">{section.items.map((item, itemIndex) => <article key={`${item.title}-${itemIndex}`}><h3>{item.title}</h3><RichText value={item.body} /></article>)}</div></section>)}
+            <h2>Tutorials</h2><p className="cms-preview-note">{pages.sewing.tutorialUrl || "Add a YouTube embed URL to show the tutorial here."}</p>
+          </>
+        )}
+        {pageId === "gallery" && (
+          <><h1>{pages.gallery.heading}</h1><p>Published products and images appear here from the Products and Gallery editors.</p><h2>{pages.gallery.mediaHeading}</h2></>
+        )}
+        {pageId === "contact" && (
+          <><h1>{pages.contact.heading}</h1><div className="cms-preview-form"><strong>Fitting request form</strong><span>Form fields and their labels are managed in the Form copy section.</span></div></>
+        )}
+        {pageId === "privacy" && <><h1>{pages.privacy.title}</h1><RichText value={pages.privacy.body} /></>}
+      </div>
+      <p className="cms-page-preview-footnote">This preview updates as you edit. Save changes to publish them to the website.</p>
+    </aside>
   );
 }
 
@@ -382,33 +563,49 @@ export function PagesEditor({
   pages: SiteContent["pages"];
   onChange: (value: SiteContent["pages"]) => void;
 }) {
+  const [selectedPage, setSelectedPage] = useState<EditablePageId>("home");
   return (
     <div className="cms-structured-editor cms-pages-editor">
-      <p className="cms-editor-hint">Edit headings and page copy; use the rich-text controls for paragraphs, descriptions, and tips.</p>
-      {Object.entries(pages).map(([pageKey, page]) => (
-        <PageGroup
-          key={pageKey}
-          pageKey={pageKey}
-          page={page}
-          onChange={(next) => onChange({ ...pages, [pageKey]: next } as SiteContent["pages"])}
-        />
-      ))}
-      <details className="cms-page-group">
-        <summary>Services</summary>
-        <div className="cms-page-fields">
-          <ContentValueEditor
-            label="Services"
-            path={["home", "offers"]}
-            value={pages.home.offers}
-            template={defaultContent.pages.home.offers}
-            onChange={(offers) => {
-              if (isServiceOffers(offers)) {
-                onChange({ ...pages, home: { ...pages.home, offers } });
-              }
-            }}
-          />
-        </div>
-      </details>
+      <div className="cms-editor-intro">
+        <div><h3>Page content</h3><p>Choose a page, edit the fields that appear there, and review the live draft preview before saving.</p></div>
+      </div>
+      <div className="cms-section-tabs cms-page-editor-tabs" aria-label="Page to edit">
+        {editablePages.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={selectedPage === id}
+            className={selectedPage === id ? "cms-section-tab active" : "cms-section-tab"}
+            onClick={() => setSelectedPage(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="cms-page-editor-layout">
+        <section className="cms-page-editor-fields">
+          <div className="cms-page-editor-summary">
+            <h3>{editablePages.find(({ id }) => id === selectedPage)?.label}</h3>
+            <p>{editablePages.find(({ id }) => id === selectedPage)?.description}</p>
+            <small>The browser-tab title and search description are in the SEO section. Changes here remain drafts until saved.</small>
+          </div>
+          {selectedPage === "services" ? (
+            <ContentValueEditor
+              label="Service cards"
+              path={["home", "offers"]}
+              value={pages.home.offers}
+              template={defaultContent.pages.home.offers}
+              helpText="Add, edit, publish, or remove the services shown on both the Home and Services pages."
+              onChange={(offers) => {
+                if (isServiceOffers(offers)) onChange({ ...pages, home: { ...pages.home, offers } });
+              }}
+            />
+          ) : (
+            <PageGroup pageKey={selectedPage} pages={pages} onChange={onChange} />
+          )}
+        </section>
+        <PagePreview pageId={selectedPage} pages={pages} />
+      </div>
     </div>
   );
 }
@@ -479,7 +676,13 @@ export function SeoEditor({
           <h3>{path}</h3>
           <div className="cms-form-grid">
             <label className="cms-field-label">Page title<input className="cms-input" value={entry.title} onChange={(event) => onChange({ ...seo, [path]: { ...entry, title: event.target.value } })} maxLength={200} /></label>
-            <label className="cms-field-label">Preview image URL<input className="cms-input" value={entry.image} onChange={(event) => onChange({ ...seo, [path]: { ...entry, image: event.target.value } })} maxLength={2000} /></label>
+            <ImageUploadField
+              label="Search preview image"
+              value={entry.image}
+              permission="seo"
+              description="Image used when this page is shared in search results or messaging apps."
+              onChange={(image) => onChange({ ...seo, [path]: { ...entry, image } })}
+            />
             <label className="cms-field-label cms-field-wide">Search description<textarea className="cms-input" value={entry.description} onChange={(event) => onChange({ ...seo, [path]: { ...entry, description: event.target.value } })} rows={2} maxLength={300} /></label>
           </div>
         </article>

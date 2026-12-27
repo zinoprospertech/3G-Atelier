@@ -35,6 +35,7 @@ import {
   VideosEditor,
 } from "../components/admin/ContentSectionEditors";
 import TeamWorkspace from "../components/admin/TeamWorkspace";
+import ImageUploadField from "../components/admin/ImageUploadField";
 import RichText from "../components/RichText";
 import {
   cmsPermissions,
@@ -512,23 +513,34 @@ export default function Admin() {
               {activeSection === "site" ? (
                 <div className="cms-form-grid">
                   {siteFields.map(({ key, label, multiline }) => (
-                    <label key={key} className="cms-field-label">
-                      {label}
-                      {multiline ? (
-                        <textarea
-                          className="cms-input"
-                          value={siteDraft[key]}
-                          onChange={(event) => updateSiteField(key, event.target.value)}
-                        />
-                      ) : (
-                        <input
-                          className="cms-input"
-                          type={key === "email" ? "email" : "text"}
-                          value={siteDraft[key]}
-                          onChange={(event) => updateSiteField(key, event.target.value)}
-                        />
-                      )}
-                    </label>
+                    key === "logo" ? (
+                      <ImageUploadField
+                        key={key}
+                        label={label}
+                        value={siteDraft.logo}
+                        permission="site_info"
+                        description="The logo shown in the public site header."
+                        onChange={(value) => updateSiteField(key, value)}
+                      />
+                    ) : (
+                      <label key={key} className="cms-field-label">
+                        {label}
+                        {multiline ? (
+                          <textarea
+                            className="cms-input"
+                            value={siteDraft[key]}
+                            onChange={(event) => updateSiteField(key, event.target.value)}
+                          />
+                        ) : (
+                          <input
+                            className="cms-input"
+                            type={key === "email" ? "email" : "text"}
+                            value={siteDraft[key]}
+                            onChange={(event) => updateSiteField(key, event.target.value)}
+                          />
+                        )}
+                      </label>
+                    )
                   ))}
                 </div>
               ) : activeSection === "socialLinks" ? (
@@ -862,7 +874,14 @@ function ProductEditor({
           <div className="cms-form-grid">
             <label className="cms-field-label">Product name<input className="cms-input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} maxLength={120} required /></label>
             <label className="cms-field-label">Price<input className="cms-input" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} maxLength={80} placeholder="e.g. ₦45,000" required /></label>
-            <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
+            <ImageUploadField
+              label="Product image"
+              value={form.img}
+              permission="catalog"
+              wide
+              description="The product photo shown on the Home and Gallery pages."
+              onChange={(img) => setForm({ ...form, img })}
+            />
             <label className="cms-checkbox-label cms-field-wide"><input type="checkbox" checked={form.published} onChange={(event) => setForm({ ...form, published: event.target.checked })} />Publish on the website</label>
             <div className="cms-field-label cms-field-wide cms-rich-field">
               <span>Description</span>
@@ -954,7 +973,14 @@ function GalleryEditor({
         <form className="cms-editor-form" onSubmit={(event) => saveItem(event)}>
           <div className="cms-form-title"><h3>{editingId ? "Edit gallery image" : "New gallery image"}</h3><button type="button" className="cms-icon-button light" aria-label="Close gallery form" onClick={() => setFormOpen(false)}><X size={18} /></button></div>
           <div className="cms-form-grid">
-            <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
+            <ImageUploadField
+              label="Gallery image"
+              value={form.img}
+              permission="gallery"
+              wide
+              description="The photo shown in the public gallery."
+              onChange={(img) => setForm({ ...form, img })}
+            />
             <label className="cms-field-label cms-field-wide">Caption<input className="cms-input" value={form.caption} onChange={(event) => setForm({ ...form, caption: event.target.value })} maxLength={200} required /></label>
             <label className="cms-checkbox-label cms-field-wide"><input type="checkbox" checked={form.published} onChange={(event) => setForm({ ...form, published: event.target.checked })} />Publish on the website</label>
           </div>

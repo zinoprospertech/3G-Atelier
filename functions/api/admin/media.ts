@@ -4,8 +4,15 @@ import {
   writeAudit,
   type CmsEnv,
 } from "../../lib/cms";
+import type { CmsPermission } from "../../../src/cms";
 
-const uploadPermissions = new Set(["gallery", "catalog"]);
+const uploadPermissions = new Set<CmsPermission>([
+  "gallery",
+  "catalog",
+  "site_info",
+  "pages_navigation",
+  "seo",
+]);
 const maxFileSize = 1024 * 1024;
 const extensions: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -49,10 +56,10 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
 
 export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => {
   const permission = new URL(request.url).searchParams.get("permission");
-  if (!permission || !uploadPermissions.has(permission)) {
-    return jsonResponse({ message: "Choose gallery or catalog media." }, 400);
+  if (!permission || !uploadPermissions.has(permission as CmsPermission)) {
+    return jsonResponse({ message: "Choose an authorized image destination." }, 400);
   }
-  const result = await requirePermission(request, env, permission as "gallery" | "catalog");
+  const result = await requirePermission(request, env, permission as CmsPermission);
   if (result.response || !result.actor) return result.response!;
 
   let form: FormData;
