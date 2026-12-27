@@ -1,0 +1,259 @@
+import {
+  hashCmsPassword,
+  jsonResponse,
+  parsePermissionList,
+  requirePermission,
+  writeAudit,
+  type CmsActor,
+  type CmsEnv,
+  type CmsRole,
+} from "../../lib/cms";
+import type { CmsPermission } from "../../../src/cms";
+
+type RoleRequest =
+  | { kind: "role"; name?: unknown; permissions?: unknown; id?: unknown }
+  | { kind: "admin"; email?: unknown; roleId?: unknown; password?: unknown };
+
+async function readRole(env: CmsEnv, id: string) {
+  return env.DB.prepare("SELECT id, name, permissions FROM cms_roles WHERE id = ?")
+    .bind(id)
+    .first<{ id: string; name: string; permissions: string }>();
+}
+
+function parseRole(row: { id: string; name: string; permissions: string }): CmsRole {
+  const permissions = parsePermissionList(JSON.parse(row.permissions));
+  if (!permissions) throw new Error(`CMS role ${row.id} has invalid permissions`);
+  return { id: row.id, name: row.name, permissions };
+}
+
+function canGrant(actor: CmsActor, permissions: CmsPermission[]) {
+  return actor.isSuperAdmin || permissions.every((permission) => actor.permissions.includes(permission));
+}
+
+async function saveAdmin(
+  env: CmsEnv,
+  actor: CmsActor,
+  emailValue: unknown,
+  roleIdValue: unknown,
+  passwordValue: unknown,
+) {
+  if (
+    typeof emailValue !== "string" ||
+    typeof roleIdValue !== "string" ||
+    typeof passwordValue !== "string" ||
+    passwordValue.length < 32 ||
+    passwordValue.length > 256
+  ) {
+    return jsonResponse({ message: "Enter an email, role, and a password of at least 32 characters." }, 400);
+  }
+  const email = emailValue.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return jsonResponse({ message: "Enter a valid email address." }, 400);
+  }
+  if (email === actor.email && !actor.isSuperAdmin) {
+    return jsonResponse({ message: "You cannot change your own role." }, 403);
+  }
+
+  try {
+    const roleRow = await readRole(env, roleIdValue);
+    if (!roleRow || roleRow.id === "superadmin") {
+      return jsonResponse({ message: "Choose an assignable role." }, 400);
+    }
+    const role = parseRole(roleRow);
+    if (!canGrant(actor, role.permissions)) {
+      return jsonResponse({ message: "You cannot grant permissions you do not have." }, 403);
+    }
+
+    const passwordHash = await hashCmsPassword(passwordValue, env);
+    const result = await env.DB.prepare(
+      `INSERT INTO cms_admins (email, role_id, is_superadmin, password_hash)
+       VALUES (?, ?, 0, ?)
+       ON CONFLICT(email) DO UPDATE SET
+         role_id = excluded.role_id,
+         password_hash = excluded.password_hash
+       WHERE cms_admins.is_superadmin = 0`,
+    )
+      .bind(email, role.id, passwordHash)
+      .run();
+    if (result.meta.changes === 0) {
+      return jsonResponse({ message: "Super admin assignments cannot be changed here." }, 403);
+    }
+    await writeAudit(env, actor, "admin.assign", email);
+    return jsonResponse({
+      message: "Administrator saved. Share their initial password with them privately.",
+    });
+  } catch (error) {
+    console.error("Could not save CMS administrator.", error);
+    return jsonResponse({ message: "Could not save this administrator." }, 500);
+  }
+}
+
+export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
+  const result = await requirePermission(request, env, "admins");
+  if (result.response || !result.actor) return result.response!;
+  try {
+    const [roleResult, adminResult] = await Promise.all([
+      env.DB.prepare("SELECT id, name, permissions FROM cms_roles ORDER BY name").all<{
+        id: string;
+        name: string;
+        permissions: string;
+      }>(),
+      env.DB.prepare(
+        `SELECT admins.email, admins.role_id, admins.is_superadmin, roles.name AS role_name
+         FROM cms_admins AS admins JOIN cms_roles AS roles ON roles.id = admins.role_id
+         ORDER BY admins.email`,
+      ).all<{ email: string; role_id: string; is_superadmin: number; role_name: string }>(),
+    ]);
+    const roles = roleResult.results.map(parseRole);
+    const admins = adminResult.results.map((row) => ({
+      email: row.email,
+      roleId: row.role_id,
+      roleName: row.role_name,
+      isSuperAdmin: row.is_superadmin === 1,
+    }));
+    return jsonResponse({ roles, admins });
+  } catch (error) {
+    console.error("Could not load CMS roles and admins.", error);
+    return jsonResponse({ message: "Could not load roles and administrators." }, 500);
+  }
+};
+
+export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => {
+  const result = await requirePermission(request, env, "admins");
+  if (result.response || !result.actor) return result.response!;
+  let body: RoleRequest;
+  try {
+    body = (await request.json()) as RoleRequest;
+  } catch {
+    return jsonResponse({ message: "Expected a JSON role or administrator." }, 400);
+  }
+
+  if (body.kind === "admin") {
+    return saveAdmin(env, result.actor, body.email, body.roleId, body.password);
+  }
+  if (body.kind !== "role" || typeof body.name !== "string") {
+    return jsonResponse({ message: "Choose a role or administrator action." }, 400);
+  }
+  const name = body.name.trim();
+  const permissions = parsePermissionList(body.permissions);
+  if (!name || name.length > 60 || !permissions) {
+    return jsonResponse({ message: "Enter a role name and valid permissions." }, 400);
+  }
+  if (!canGrant(result.actor, permissions)) {
+    return jsonResponse({ message: "You cannot grant permissions you do not have." }, 403);
+  }
+
+  const id = `role-${crypto.randomUUID()}`;
+  try {
+    await env.DB.prepare("INSERT INTO cms_roles (id, name, permissions) VALUES (?, ?, ?)")
+      .bind(id, name, JSON.stringify(permissions))
+      .run();
+    await writeAudit(env, result.actor, "role.create", id);
+    return jsonResponse({ role: { id, name, permissions } }, 201);
+  } catch (error) {
+    console.error("Could not create CMS role.", error);
+    return jsonResponse({ message: "Could not create this role. Role names must be unique." }, 500);
+  }
+};
+
+export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
+  const result = await requirePermission(request, env, "admins");
+  if (result.response || !result.actor) return result.response!;
+  let body: RoleRequest;
+  try {
+    body = (await request.json()) as RoleRequest;
+  } catch {
+    return jsonResponse({ message: "Expected a JSON role or administrator." }, 400);
+  }
+  if (body.kind === "admin") {
+    return saveAdmin(env, result.actor, body.email, body.roleId, body.password);
+  }
+  if (
+    body.kind !== "role" ||
+    typeof body.id !== "string" ||
+    body.id === "superadmin" ||
+    typeof body.name !== "string"
+  ) {
+    return jsonResponse({ message: "Choose an editable role." }, 400);
+  }
+  const name = body.name.trim();
+  const permissions = parsePermissionList(body.permissions);
+  if (!name || name.length > 60 || !permissions) {
+    return jsonResponse({ message: "Enter a role name and valid permissions." }, 400);
+  }
+  if (!canGrant(result.actor, permissions)) {
+    return jsonResponse({ message: "You cannot grant permissions you do not have." }, 403);
+  }
+
+  try {
+    const update = await env.DB.prepare(
+      "UPDATE cms_roles SET name = ?, permissions = ? WHERE id = ?",
+    )
+      .bind(name, JSON.stringify(permissions), body.id)
+      .run();
+    if (update.meta.changes === 0) return jsonResponse({ message: "Role not found." }, 404);
+    await writeAudit(env, result.actor, "role.update", body.id);
+    return jsonResponse({ message: "Role updated." });
+  } catch (error) {
+    console.error(`Could not update CMS role ${body.id}.`, error);
+    return jsonResponse({ message: "Could not update this role. Role names must be unique." }, 500);
+  }
+};
+
+export const onRequestDelete: PagesFunction<CmsEnv> = async ({ request, env }) => {
+  const result = await requirePermission(request, env, "admins");
+  if (result.response || !result.actor) return result.response!;
+  let body: { kind?: unknown; id?: unknown; email?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return jsonResponse({ message: "Expected a JSON delete request." }, 400);
+  }
+
+  if (body.kind === "admin" && typeof body.email === "string") {
+    const email = body.email.trim().toLowerCase();
+    if (email === result.actor.email) {
+      return jsonResponse({ message: "You cannot remove your own administrator access." }, 403);
+    }
+    try {
+      const target = await env.DB.prepare(
+        "SELECT is_superadmin FROM cms_admins WHERE email = ?",
+      )
+        .bind(email)
+        .first<{ is_superadmin: number }>();
+      if (!target) return jsonResponse({ message: "Administrator not found." }, 404);
+      if (target.is_superadmin === 1) {
+        return jsonResponse({ message: "Super admins cannot be removed here." }, 403);
+      }
+      await env.DB.prepare("DELETE FROM cms_admins WHERE email = ?").bind(email).run();
+      await writeAudit(env, result.actor, "admin.remove", email);
+      return jsonResponse({ message: "Administrator removed." });
+    } catch (error) {
+      console.error(`Could not remove CMS administrator ${email}.`, error);
+      return jsonResponse({ message: "Could not remove this administrator." }, 500);
+    }
+  }
+
+  if (body.kind !== "role" || typeof body.id !== "string" || body.id === "superadmin") {
+    return jsonResponse({ message: "Choose a deletable role." }, 400);
+  }
+  try {
+    const assigned = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM cms_admins WHERE role_id = ?",
+    )
+      .bind(body.id)
+      .first<{ count: number }>();
+    if (assigned?.count) {
+      return jsonResponse({ message: "Reassign administrators before deleting this role." }, 409);
+    }
+    const deleted = await env.DB.prepare("DELETE FROM cms_roles WHERE id = ?")
+      .bind(body.id)
+      .run();
+    if (!deleted.meta.changes) return jsonResponse({ message: "Role not found." }, 404);
+    await writeAudit(env, result.actor, "role.remove", body.id);
+    return jsonResponse({ message: "Role deleted." });
+  } catch (error) {
+    console.error(`Could not remove CMS role ${body.id}.`, error);
+    return jsonResponse({ message: "Could not delete this role." }, 500);
+  }
+};

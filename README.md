@@ -2,14 +2,26 @@
 ## Run
 1. `npm install`
 2. `npm run images` (downloads the original photos; commit them)
-3. `npm run dev` for pages only. For working forms: `cp .dev.vars.example .dev.vars`, then `npm run dev:full`.
+3. `npm run dev` for pages only. For working forms, copy `.dev.vars.example` to `.dev.vars` (PowerShell: `Copy-Item .dev.vars.example .dev.vars`; Command Prompt: `copy .dev.vars.example .dev.vars`), then run `npm run dev:full`.
 
 ## Deploy
-1. `npx wrangler login`, `npx wrangler d1 create atelier`; put the ID in wrangler.toml.
-2. `npx wrangler d1 migrations apply atelier --remote`
-3. Push to GitHub. In Cloudflare: Workers & Pages > create a Pages project from the repo. Build `npm run build`, output `dist`.
-4. Create a Turnstile widget for your domain. Set `VITE_TURNSTILE_SITE_KEY` (build variable) and `TURNSTILE_SECRET_KEY` (secret), then redeploy. The test keys accept everyone: never use them live.
+1. `npx wrangler login`. Create the D1 database only if it does not exist, then put its ID in `wrangler.toml`.
+2. Apply migrations with `npx wrangler d1 migrations apply atelier --remote`.
+3. Push to GitHub. In Cloudflare, create a Pages project from the repository with build command `npm run build` and output directory `dist`.
+4. Create a Turnstile widget for the site. The public site key is in `.env.production`; add the private `TURNSTILE_SECRET_KEY` in Pages > Settings > Variables and Secrets, then redeploy. Never use test keys live.
 5. Custom domain: project > Custom domains.
+
+## CMS
+The admin interface is at `/admin`. It uses individual password accounts and signed, HTTP-only sessions; it does not require paid Cloudflare Access or R2 services.
+
+1. Set random `CMS_SESSION_SECRET` and `CMS_PASSWORD_PEPPER` values, each at least 32 characters, as Pages secrets. Keep the pepper stable; changing it requires resetting admin passwords.
+2. The initial owner account is provisioned in D1 for the confirmed owner email. Sign in at `/admin` with the initial password provided during setup, then change it immediately.
+3. Add co-admins from **Admins & roles**. Set a strong initial password for each and share it with them privately. They can change it after signing in.
+4. Use the CMS to edit content and upload images. Images are stored in the existing D1 database and limited to 1 MiB each. Stay within Cloudflare's free D1 limits; uploads stop if those limits are reached.
+
+For local development, set `CMS_DEV_EMAIL` in `.dev.vars`; `npm run dev:full` enables a development-only identity bypass for that local run. Never set `CMS_LOCAL_DEV` in the Cloudflare Pages project. Set both random auth secrets in `.dev.vars` if you also want to test password sign-in.
+
+Edit the copied file with your own values. Never commit `.dev.vars`.
 
 ## Read submissions
 Cloudflare dashboard > D1 > atelier: `SELECT * FROM orders ORDER BY id DESC;` (also feedback, registrations, newsletter).

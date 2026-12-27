@@ -1,7 +1,104 @@
-import{useState}from"react";import{createRoot}from"react-dom/client";import{BrowserRouter,Routes,Route,NavLink,Link}from"react-router-dom";import{Menu}from"lucide-react";import{site}from"./data/site";import{Home,About,Sewing,Gallery,Book}from"./pages";import Form from"./components/Form";import"./index.css";
-const nav=[["/","Atelier"],["/about","Behind the Seams"],["/the-sewing-room","The Sewing Room"],["/galllery","Gallery"]];
-function App(){const[open,set]=useState(false);return <BrowserRouter>
-<header className="flex flex-wrap items-center justify-between gap-3 border-b p-4"><Link to="/" className="flex items-center gap-2 font-display text-2xl text-plum"><img src="/images/logo.png" alt="" className="h-12"/>3G Fashion Atelier</Link><button className="md:hidden" aria-label="Menu" aria-expanded={open} onClick={()=>set(!open)}><Menu/></button><nav className={`${open?"flex":"hidden"} w-full flex-col gap-4 md:flex md:w-auto md:flex-row md:items-center`}>{nav.map(([to,l])=><NavLink key={to} to={to} onClick={()=>set(false)} className={({isActive})=>isActive?"underline":""}>{l}</NavLink>)}<Link className="btn" to="/contact-page" onClick={()=>set(false)}>Book A Fitting</Link></nav></header>
-<Routes><Route path="/" element={<Home/>}/><Route path="/about" element={<About/>}/><Route path="/the-sewing-room" element={<Sewing/>}/><Route path="/galllery" element={<Gallery/>}/><Route path="/gallery" element={<Gallery/>}/><Route path="/contact-page" element={<Book/>}/><Route path="/privacy" element={<main className="mx-auto max-w-2xl p-6"><h1>Privacy</h1><p>Details you send through our forms are stored in our database and used only to respond to your request. Cloudflare Turnstile checks for spam. Contact us to have your details removed.</p></main>}/><Route path="*" element={<Home/>}/></Routes>
-<footer className="grid3 border-t p-6"><div><h3>Location</h3><a className="underline" href={site.map}>{site.address} (directions)</a></div><div><h3>Hours</h3>{site.hours}<h3>Contact</h3><a href={"mailto:"+site.email}>{site.email}</a><br/><a href={"tel:"+site.phone}>{site.phone}</a></div><div>{nav.map(([to,l])=><Link key={to} className="block" to={to}>{l}</Link>)}<Link className="block" to="/privacy">Privacy</Link></div><Form type="newsletter"/></footer></BrowserRouter>}
-createRoot(document.getElementById("root")!).render(<App/>);
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BrowserRouter,
+  Link,
+  NavLink,
+  Route,
+  Routes,
+} from "react-router-dom";
+import { Menu } from "lucide-react";
+import { useContent, ContentProvider } from "./data/content-context";
+import { About, Book, Gallery, Home, Privacy, Sewing } from "./pages";
+import Admin from "./pages/Admin";
+import Form from "./components/Form";
+import "./index.css";
+
+function PublicSite() {
+  const { content } = useContent();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  return (
+    <>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+        <Link to="/" className="flex items-center gap-2 font-display text-2xl text-plum">
+          <img src={content.site.logo} alt="" className="h-12" />
+          {content.site.name}
+        </Link>
+        <button
+          className="md:hidden"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen(!menuOpen)}
+        >
+          <Menu />
+        </button>
+        <nav
+          className={`${menuOpen ? "flex" : "hidden"} w-full flex-col gap-4 md:flex md:w-auto md:flex-row md:items-center`}
+        >
+          {content.navigation.map(({ path, label }) => (
+            <NavLink
+              key={path}
+              to={path}
+              onClick={() => setMenuOpen(false)}
+              className={({ isActive }) => (isActive ? "underline" : "")}
+            >
+              {label}
+            </NavLink>
+          ))}
+          <Link className="btn" to="/contact-page" onClick={() => setMenuOpen(false)}>
+            {content.pages.home.ctaLabel}
+          </Link>
+        </nav>
+      </header>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/about" element={<About />} />
+        <Route path="/the-sewing-room" element={<Sewing />} />
+        <Route path="/galllery" element={<Gallery />} />
+        <Route path="/gallery" element={<Gallery />} />
+        <Route path="/contact-page" element={<Book />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="*" element={<Home />} />
+      </Routes>
+      <footer className="grid3 border-t p-6">
+        <div>
+          <h3>Location</h3>
+          <a className="underline" href={content.site.map}>{content.site.address} (directions)</a>
+        </div>
+        <div>
+          <h3>Hours</h3>
+          {content.site.hours}
+          <h3>Contact</h3>
+          <a href={`mailto:${content.site.email}`}>{content.site.email}</a>
+          <br />
+          <a href={`tel:${content.site.phone}`}>{content.site.phone}</a>
+        </div>
+        <div>
+          {content.navigation.map(({ path, label }) => (
+            <Link key={path} className="block" to={path}>{label}</Link>
+          ))}
+          <Link className="block" to="/privacy">{content.pages.privacy.title}</Link>
+        </div>
+        <Form type="newsletter" />
+      </footer>
+    </>
+  );
+}
+
+function App() {
+  return (
+    <Routes>
+      <Route path="/admin/*" element={<Admin />} />
+      <Route path="*" element={<PublicSite />} />
+    </Routes>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <ContentProvider>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </ContentProvider>,
+);

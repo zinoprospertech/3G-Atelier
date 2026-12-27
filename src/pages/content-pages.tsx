@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useContent } from "../data/content-context";
+import { waLink } from "../data/site";
+import Form from "../components/Form";
+
+function Page({ children }: { children: ReactNode }) {
+  const { content } = useContent();
+  const { pathname } = useLocation();
+  const seoPath = pathname === "/galllery" ? "/gallery" : pathname;
+  const seo = content.seo[seoPath] ?? content.seo["/"];
+
+  useEffect(() => {
+    document.title = seo.title;
+    const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (description) description.content = seo.description;
+    const image = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    if (image) image.content = seo.image;
+  }, [seo.title, seo.description, seo.image]);
+
+  return <main className="mx-auto max-w-6xl px-5 py-10">{children}</main>;
+}
+
+function Items({ list }: { list: Array<{ title: string; body: string }> }) {
+  return (
+    <div className="grid3">
+      {list.map(({ title, body }) => (
+        <div key={title}>
+          <h3>{title}</h3>
+          <p>{body}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Home() {
+  const { content } = useContent();
+  const page = content.pages.home;
+  const products = content.catalog.products;
+  const [index, setIndex] = useState(0);
+  const selected = products.length ? products[index % products.length] : undefined;
+
+  return (
+    <Page>
+      <div className="grid items-center gap-8 md:grid-cols-2">
+        <div>
+          <h1>{page.welcome}</h1>
+          <p className="my-5 text-xl text-brass">{page.tagline}</p>
+          <Link className="btn" to="/gallery">{page.collectionCta}</Link>
+        </div>
+        {selected && (
+          <div>
+            <img
+              src={selected.img}
+              alt={selected.name}
+              className="h-[32rem] w-full object-contain"
+            />
+            <div className="flex justify-center gap-6">
+              <button
+                aria-label="Previous photo"
+                onClick={() => setIndex((index + products.length - 1) % products.length)}
+              >
+                <ChevronLeft />
+              </button>
+              <button
+                aria-label="Next photo"
+                onClick={() => setIndex((index + 1) % products.length)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+      <h2>{page.signatureTitle}</h2>
+      <p>{page.signatureBody}</p>
+      <h2>{page.whoTitle}</h2>
+      <p>{page.whoBody}</p>
+      <h2>{page.offersTitle}</h2>
+      <Items list={page.offers} />
+      <h2>{page.reasonsTitle}</h2>
+      <Items list={page.reasons} />
+      <h2>{page.ctaTitle}</h2>
+      <p className="mb-4">{page.ctaBody}</p>
+      <Link className="btn" to="/contact-page">{page.ctaLabel}</Link>
+    </Page>
+  );
+}
+
+export function About() {
+  const { content } = useContent();
+  const page = content.pages.about;
+  return (
+    <Page>
+      <h1>{page.heading}</h1>
+      <img
+        src={page.image}
+        alt={content.site.name}
+        className="my-6 max-h-[30rem] w-full object-cover"
+      />
+      <div className="max-w-2xl space-y-4">
+        {page.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+        <p><strong>{page.missionTitle}</strong> {page.mission}</p>
+      </div>
+    </Page>
+  );
+}
+
+export function Sewing() {
+  const { content } = useContent();
+  const page = content.pages.sewing;
+  return (
+    <Page>
+      <h1>{page.heading}</h1>
+      {page.sections.map((section) => (
+        <section key={section.title}>
+          <h2>{section.title}</h2>
+          <Items list={section.items} />
+        </section>
+      ))}
+      <h2>Tutorials</h2>
+      <iframe
+        className="aspect-video w-full max-w-3xl"
+        src={page.tutorialUrl}
+        title="Tailoring tutorial"
+        loading="lazy"
+        allowFullScreen
+      />
+    </Page>
+  );
+}
+
+export function Gallery() {
+  const { content } = useContent();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [zoom, setZoom] = useState({ img: "", name: "" });
+  const showImage = (img: string, name: string) => {
+    setZoom({ img, name });
+    dialog.current?.showModal();
+  };
+
+  return (
+    <Page>
+      <h1>{content.pages.gallery.heading}</h1>
+      <div className="grid3 mt-6">
+        {content.catalog.products.map((product) => (
+          <article key={product.id}>
+            <button className="block w-full" onClick={() => showImage(product.img, product.name)}>
+              <img
+                loading="lazy"
+                src={product.img}
+                alt={product.name}
+                className="aspect-[3/4] w-full bg-stone-100 object-contain"
+              />
+            </button>
+            <h3>{product.name}</h3>
+            <p>{product.desc}</p>
+            <p className="my-2 font-bold">{product.price}</p>
+            <a
+              className="btn"
+              href={waLink(product, content.site.wa)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Order
+            </a>{" "}
+            <Link
+              className="ml-3 underline"
+              to={`/contact-page?item=${encodeURIComponent(product.name)}`}
+            >
+              Request a fitting
+            </Link>
+          </article>
+        ))}
+      </div>
+      <h2>{content.pages.gallery.mediaHeading}</h2>
+      <div className="grid3">
+        {content.gallery.items.map((item) => (
+          <figure key={item.id}>
+            <button className="block w-full" onClick={() => showImage(item.img, item.caption)}>
+              <img
+                loading="lazy"
+                src={item.img}
+                alt={item.caption}
+                className="aspect-[3/4] w-full bg-stone-100 object-contain"
+              />
+            </button>
+            <figcaption>{item.caption}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <dialog ref={dialog} className="m-auto p-3 backdrop:bg-black/80">
+        <img src={zoom.img} alt={zoom.name} className="max-h-[80vh] max-w-[90vw]" />
+        <form method="dialog"><button className="btn mt-2">Close</button></form>
+      </dialog>
+    </Page>
+  );
+}
+
+export function Book() {
+  const { content } = useContent();
+  const [query] = useSearchParams();
+  return (
+    <Page>
+      <h1>{content.pages.contact.heading}</h1>
+      <Form type="orders" initial={{ item: query.get("item") ?? "" }} />
+      <Form type="feedback" />
+      <Form type="registrations" />
+    </Page>
+  );
+}
+
+export function Privacy() {
+  const { content } = useContent();
+  return (
+    <Page>
+      <h1>{content.pages.privacy.title}</h1>
+      <p>{content.pages.privacy.body}</p>
+    </Page>
+  );
+}

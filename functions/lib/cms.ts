@@ -1,0 +1,395 @@
+import {
+  cmsPermissions,
+  contentPermission,
+  type CmsAdmin,
+  type CmsPermission,
+  type CmsRole,
+  type CmsSection,
+  type CmsSession,
+  type SiteContent,
+} from "../../src/cms";
+import { defaultContent } from "../../src/data/default-content";
+
+export type CmsEnv = {
+  DB: D1Database;
+  CMS_SESSION_SECRET?: string;
+  CMS_PASSWORD_PEPPER?: string;
+  CMS_DEV_EMAIL?: string;
+  CMS_LOCAL_DEV?: string;
+};
+
+export type CmsActor = CmsSession;
+export type AuthResult = { actor?: CmsActor; response?: Response };
+
+const permissionIds = new Set<string>(cmsPermissions.map(({ id }) => id));
+const contentSections = new Set<CmsSection>([
+  "site",
+  "navigation",
+  "pages",
+  "catalog",
+  "gallery",
+  "forms",
+  "seo",
+]);
+
+const sessionCookieName = "atelier_cms_session";
+const sessionDurationSeconds = 8 * 60 * 60;
+
+export function jsonResponse(body: unknown, status = 200, headers?: HeadersInit) {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("content-type", "application/json; charset=utf-8");
+  responseHeaders.set("cache-control", "no-store");
+  return new Response(JSON.stringify(body), { status, headers: responseHeaders });
+}
+
+export function isCmsSection(value: string): value is CmsSection {
+  return contentSections.has(value as CmsSection);
+}
+
+export function sectionPermission(section: CmsSection) {
+  return contentPermission[section];
+}
+
+function decodeBase64Url(value: string) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function decodeJsonPart<T>(value: string): T | undefined {
+  try {
+    return JSON.parse(new TextDecoder().decode(decodeBase64Url(value))) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+function encodeBase64Url(value: ArrayBuffer | Uint8Array) {
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function passwordDigest(password: string, salt: Uint8Array, env: CmsEnv) {
+  const secret = env.CMS_PASSWORD_PEPPER;
+  if (!secret || secret.length < 32) {
+    throw new Error("CMS_PASSWORD_PEPPER must be at least 32 characters.");
+  }
+  const key = await sessionKey(secret, ["sign"]);
+  const passwordBytes = new TextEncoder().encode(password);
+  const input = new Uint8Array(salt.byteLength + passwordBytes.byteLength);
+  input.set(salt);
+  input.set(passwordBytes, salt.byteLength);
+  return crypto.subtle.sign("HMAC", key, input);
+}
+
+export async function hashCmsPassword(password: string, env: CmsEnv) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await passwordDigest(password, salt, env);
+  return `hmac-sha256$${encodeBase64Url(salt)}$${encodeBase64Url(hash)}`;
+}
+
+export async function verifyCmsPassword(password: string, storedHash: string, env: CmsEnv) {
+  const [algorithm, saltText, expectedText, extra] = storedHash.split("$");
+  if (
+    algorithm !== "hmac-sha256" ||
+    !saltText ||
+    !expectedText ||
+    extra
+  ) {
+    return false;
+  }
+
+  try {
+    const expected = decodeBase64Url(expectedText);
+    const actual = new Uint8Array(
+      await passwordDigest(password, decodeBase64Url(saltText), env),
+    );
+    if (expected.length !== actual.length) return false;
+    let difference = 0;
+    for (let index = 0; index < expected.length; index += 1) {
+      difference |= expected[index] ^ actual[index];
+    }
+    return difference === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function isSameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
+function readSessionCookie(request: Request) {
+  const prefix = `${sessionCookieName}=`;
+  return request.headers
+    .get("cookie")
+    ?.split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix))
+    ?.slice(prefix.length);
+}
+
+async function sessionKey(secret: string, usage: KeyUsage[]) {
+  return crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    usage,
+  );
+}
+
+export async function createCmsSessionCookie(
+  request: Request,
+  email: string,
+  env: CmsEnv,
+) {
+  const secret = env.CMS_SESSION_SECRET;
+  if (!secret || secret.length < 32) throw new Error("CMS_SESSION_SECRET must be at least 32 characters.");
+  const payload = encodeBase64Url(
+    new TextEncoder().encode(
+      JSON.stringify({ email, exp: Math.floor(Date.now() / 1000) + sessionDurationSeconds }),
+    ),
+  );
+  const key = await sessionKey(secret, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  const secure = new URL(request.url).protocol === "https:" ? " Secure;" : "";
+  return `${sessionCookieName}=${payload}.${encodeBase64Url(signature)}; Path=/api/admin; HttpOnly; SameSite=Strict;${secure} Max-Age=${sessionDurationSeconds}`;
+}
+
+export function clearCmsSessionCookie(request: Request) {
+  const secure = new URL(request.url).protocol === "https:" ? " Secure;" : "";
+  return `${sessionCookieName}=; Path=/api/admin; HttpOnly; SameSite=Strict;${secure} Max-Age=0`;
+}
+
+async function readCmsSession(request: Request, env: CmsEnv) {
+  const token = readSessionCookie(request);
+  const secret = env.CMS_SESSION_SECRET;
+  if (!token || !secret || secret.length < 32) return undefined;
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra) return undefined;
+  const claims = decodeJsonPart<{ email?: string; exp?: number }>(payload);
+  if (
+    !claims ||
+    typeof claims.email !== "string" ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claims.email) ||
+    typeof claims.exp !== "number" ||
+    claims.exp <= Math.floor(Date.now() / 1000)
+  ) {
+    return undefined;
+  }
+  try {
+    const key = await sessionKey(secret, ["verify"]);
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      decodeBase64Url(signature),
+      new TextEncoder().encode(payload),
+    );
+    return valid ? claims.email.trim().toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function loadAdmin(email: string, env: CmsEnv) {
+  const row = await env.DB.prepare(
+    "SELECT email, role_id, is_superadmin FROM cms_admins WHERE email = ?",
+  )
+    .bind(email)
+    .first<{ email: string; role_id: string; is_superadmin: number }>();
+
+  if (!row) return undefined;
+  const role = await env.DB.prepare("SELECT permissions FROM cms_roles WHERE id = ?")
+    .bind(row.role_id)
+    .first<{ permissions: string }>();
+  if (!role) throw new Error(`CMS role ${row.role_id} is missing`);
+
+  let permissions: CmsPermission[];
+  try {
+    const parsed = JSON.parse(role.permissions) as unknown;
+    if (!Array.isArray(parsed) || parsed.some((permission) => typeof permission !== "string")) {
+      throw new Error("Role permissions are not a string array");
+    }
+    permissions = parsed.filter((permission): permission is CmsPermission => permissionIds.has(permission));
+  } catch (error) {
+    console.error(`Invalid permissions for CMS role ${row.role_id}.`, error);
+    throw new Error("CMS role permissions are invalid");
+  }
+
+  return {
+    email: row.email,
+    isSuperAdmin: row.is_superadmin === 1,
+    permissions: row.is_superadmin === 1 ? cmsPermissions.map(({ id }) => id) : permissions,
+  } satisfies CmsActor;
+}
+
+export async function getCmsActor(email: string, env: CmsEnv) {
+  return loadAdmin(email, env);
+}
+
+async function loadLocalDevAdmin(email: string, env: CmsEnv) {
+  let actor = await loadAdmin(email, env);
+  if (actor) return actor;
+
+  const existingOwner = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM cms_admins WHERE is_superadmin = 1",
+  ).first<{ count: number }>();
+  if (existingOwner?.count) return undefined;
+
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO cms_admins (email, role_id, is_superadmin, password_hash)
+     VALUES (?, 'superadmin', 1, NULL)`,
+  )
+    .bind(email)
+    .run();
+  actor = await loadAdmin(email, env);
+  return actor;
+}
+
+export async function authenticate(request: Request, env: CmsEnv): Promise<AuthResult> {
+  const isLocal = env.CMS_LOCAL_DEV === "true" && !!env.CMS_DEV_EMAIL;
+  let email = isLocal
+    ? env.CMS_DEV_EMAIL!.trim().toLowerCase()
+    : await readCmsSession(request, env);
+
+  if (!isLocal && (!env.CMS_SESSION_SECRET || env.CMS_SESSION_SECRET.length < 32)) {
+    return { response: jsonResponse({ message: "CMS session authentication is not configured." }, 503) };
+  }
+  if (!email) return { response: jsonResponse({ message: "Sign in to the CMS to continue." }, 401) };
+  try {
+    const actor = isLocal
+      ? await loadLocalDevAdmin(email, env)
+      : await loadAdmin(email, env);
+    if (!actor) {
+      return {
+        response: jsonResponse(
+          { message: "This account is not an enabled CMS administrator." },
+          403,
+        ),
+      };
+    }
+    return { actor };
+  } catch (error) {
+    console.error("Could not load CMS administrator.", error);
+    return { response: jsonResponse({ message: "Could not load CMS permissions." }, 500) };
+  }
+}
+
+export function hasPermission(actor: CmsActor, permission: CmsPermission) {
+  return actor.isSuperAdmin || actor.permissions.includes(permission);
+}
+
+export async function requirePermission(
+  request: Request,
+  env: CmsEnv,
+  permission: CmsPermission,
+): Promise<AuthResult> {
+  if (request.method !== "GET" && !isSameOrigin(request)) {
+    return { response: jsonResponse({ message: "Cross-origin CMS requests are not allowed." }, 403) };
+  }
+  const result = await authenticate(request, env);
+  if (result.response || !result.actor) return result;
+  if (!hasPermission(result.actor, permission)) {
+    return { response: jsonResponse({ message: "You do not have permission to do that." }, 403) };
+  }
+  return result;
+}
+
+export function isValidContentValue(section: CmsSection, value: unknown) {
+  const serialized = JSON.stringify(value);
+  if (!serialized || serialized.length > 200_000) return false;
+
+  const matches = (template: unknown, candidate: unknown): boolean => {
+    if (typeof template === "string") return typeof candidate === "string" && candidate.length <= 10_000;
+    if (typeof template === "number") return typeof candidate === "number" && Number.isFinite(candidate);
+    if (typeof template === "boolean") return typeof candidate === "boolean";
+    if (Array.isArray(template)) {
+      return (
+        Array.isArray(candidate) &&
+        (template.length === 0 || candidate.every((item) => matches(template[0], item)))
+      );
+    }
+    if (template && typeof template === "object") {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return false;
+      const expectedKeys = Object.keys(template);
+      const actualKeys = Object.keys(candidate);
+      return (
+        expectedKeys.length === actualKeys.length &&
+        expectedKeys.every(
+          (key) =>
+            Object.hasOwn(candidate, key) &&
+            matches((template as Record<string, unknown>)[key], (candidate as Record<string, unknown>)[key]),
+        )
+      );
+    }
+    return template === candidate;
+  };
+
+  if (!matches(defaultContent[section], value)) return false;
+
+  const safeImage = (source: unknown) => {
+    if (typeof source !== "string") return false;
+    if (source.startsWith("/images/") || source.startsWith("/api/media?key=uploads%2F")) return true;
+    try {
+      return new URL(source).protocol === "https:";
+    } catch {
+      return false;
+    }
+  };
+
+  if (section === "site") {
+    const site = value as SiteContent["site"];
+    return safeImage(site.logo) && safeImage(site.map);
+  }
+  if (section === "catalog") {
+    const catalog = value as SiteContent["catalog"];
+    return catalog.products.every((product) => safeImage(product.img));
+  }
+  if (section === "gallery") {
+    const gallery = value as SiteContent["gallery"];
+    return gallery.items.every((item) => safeImage(item.img));
+  }
+  if (section === "pages") {
+    const pages = value as SiteContent["pages"];
+    if (!safeImage(pages.about.image)) return false;
+    if (!pages.sewing.tutorialUrl.startsWith("https://www.youtube.com/embed/")) return false;
+  }
+  if (section === "seo") {
+    const seo = value as SiteContent["seo"];
+    return Object.values(seo).every((entry) => safeImage(entry.image));
+  }
+  return true;
+}
+
+export async function writeAudit(
+  env: CmsEnv,
+  actor: CmsActor,
+  action: string,
+  target: string,
+) {
+  await env.DB.prepare("INSERT INTO cms_audit_log (actor, action, target) VALUES (?, ?, ?)")
+    .bind(actor.email, action, target)
+    .run();
+}
+
+export function parsePermissionList(value: unknown): CmsPermission[] | undefined {
+  if (
+    !Array.isArray(value) ||
+    value.some((permission) => typeof permission !== "string" || !permissionIds.has(permission))
+  ) {
+    return undefined;
+  }
+  return [...new Set(value)] as CmsPermission[];
+}
+
+export type { CmsAdmin, CmsRole };
