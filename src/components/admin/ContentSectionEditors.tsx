@@ -53,6 +53,71 @@ export function NavigationEditor({
   );
 }
 
+export function SocialLinksEditor({
+  links,
+  onChange,
+}: {
+  links: SiteContent["socialLinks"];
+  onChange: (value: SiteContent["socialLinks"]) => void;
+}) {
+  return (
+    <div className="cms-structured-editor">
+      <div className="cms-editor-intro">
+        <div>
+          <h3>Contact and social links</h3>
+          <p>Add optional public channels such as Instagram, Facebook, email, or phone.</p>
+        </div>
+        <button className="cms-secondary-button" type="button" onClick={() => onChange([...links, { id: crypto.randomUUID(), label: "", url: "" }])}>
+          <Plus size={16} /> Add link
+        </button>
+      </div>
+      {links.map((link, index) => (
+        <article className="cms-navigation-row" key={link.id}>
+          <label className="cms-field-label">Link label<input className="cms-input" value={link.label} onChange={(event) => onChange(links.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item))} placeholder="e.g. Instagram" maxLength={80} /></label>
+          <label className="cms-field-label">Link URL<input className="cms-input" value={link.url} onChange={(event) => onChange(links.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item))} placeholder="https://…, mailto:… or tel:…" maxLength={500} /></label>
+          <button className="cms-icon-button light cms-remove-button" type="button" aria-label={`Remove ${link.label || `link ${index + 1}`}`} onClick={() => onChange(links.filter((_, itemIndex) => itemIndex !== index))}>
+            <Trash2 size={17} />
+          </button>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function VideosEditor({
+  videos,
+  onChange,
+}: {
+  videos: SiteContent["videos"];
+  onChange: (value: SiteContent["videos"]) => void;
+}) {
+  return (
+    <div className="cms-structured-editor">
+      <div className="cms-editor-intro">
+        <div>
+          <h3>Video gallery</h3>
+          <p>Embed public YouTube videos. Video files are not uploaded to D1.</p>
+        </div>
+        <button className="cms-secondary-button" type="button" onClick={() => onChange([...videos, { id: crypto.randomUUID(), title: "", url: "" }])}>
+          <Plus size={16} /> Add video
+        </button>
+      </div>
+      {!videos.length && <p className="cms-empty-state">No videos yet. Add a YouTube embed URL to feature a video.</p>}
+      {videos.map((video, index) => (
+        <article className="cms-seo-card" key={video.id}>
+          <div className="cms-form-grid">
+            <label className="cms-field-label">Video title<input className="cms-input" value={video.title} onChange={(event) => onChange(videos.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} maxLength={120} /></label>
+            <label className="cms-field-label">YouTube embed URL<input className="cms-input" type="url" value={video.url} onChange={(event) => onChange(videos.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item))} placeholder="https://www.youtube.com/embed/VIDEO_ID" maxLength={500} /></label>
+            <button className="cms-text-button danger" type="button" onClick={() => onChange(videos.filter((_, itemIndex) => itemIndex !== index))}>
+              <Trash2 size={15} /> Remove video
+            </button>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
 function labelFromKey(key: string) {
   if (/^\d+$/.test(key)) return `Paragraph ${Number(key) + 1}`;
   return key

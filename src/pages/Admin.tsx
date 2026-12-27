@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   ArrowUpRight,
+  Activity,
   ExternalLink,
   Images,
   Inbox,
@@ -29,6 +30,8 @@ import {
   NavigationEditor,
   PagesEditor,
   SeoEditor,
+  SocialLinksEditor,
+  VideosEditor,
 } from "../components/admin/ContentSectionEditors";
 import RichText from "../components/RichText";
 import {
@@ -58,7 +61,17 @@ type DashboardOverview = {
   recentSubmissions: OverviewSubmission[];
 };
 type MediaItem = { key: string; url: string; size: number; uploadedAt: string };
-type AdminPanel = "overview" | "content" | "submissions" | "admins" | "account";
+type AdminPanel = "overview" | "content" | "submissions" | "reviews" | "admins" | "account";
+type AdminActivity = { actor: string; action: string; target: string; createdAt: string };
+type ModeratedReview = {
+  id: number;
+  name: string;
+  review: string;
+  rating: string;
+  publicConsent: boolean;
+  status: "pending" | "approved" | "rejected";
+  createdAt: string;
+};
 
 const formLabels: Record<FormKey, string> = {
   orders: "Orders",
@@ -69,10 +82,12 @@ const formLabels: Record<FormKey, string> = {
 
 const sections: Array<{ id: CmsSection; label: string; permission: CmsPermission }> = [
   { id: "site", label: "Business details", permission: "site_info" },
+  { id: "socialLinks", label: "Contact and social links", permission: "site_info" },
   { id: "navigation", label: "Navigation", permission: "pages_navigation" },
   { id: "pages", label: "Pages", permission: "pages_navigation" },
   { id: "catalog", label: "Products and prices", permission: "catalog" },
   { id: "gallery", label: "Gallery", permission: "gallery" },
+  { id: "videos", label: "Video gallery", permission: "gallery" },
   { id: "forms", label: "Form copy", permission: "forms" },
   { id: "seo", label: "SEO", permission: "seo" },
 ];
@@ -369,10 +384,13 @@ export default function Admin() {
     overview: { title: "Overview", description: "A quick look at your atelier website." },
     content: { title: "Site content", description: "Keep the public website accurate and up to date." },
     submissions: { title: "Submissions", description: "Review customer requests and messages." },
+    reviews: { title: "Customer reviews", description: "Approve the reviews that appear publicly." },
     admins: { title: "Team access", description: "Manage administrators and their permissions." },
     account: { title: "Account settings", description: "Keep your CMS sign-in details secure." },
   };
   const canViewSubmissions = hasPermission(session, "submissions");
+  const canDeleteSubmissions = hasPermission(session, "delete_submissions");
+  const canModerateReviews = hasPermission(session, "review_moderation");
 
   return (
     <main className="cms-app">
@@ -395,6 +413,11 @@ export default function Admin() {
             {canViewSubmissions && (
               <PanelButton active={activePanel === "submissions"} onClick={() => setActivePanel("submissions")} icon={<Inbox size={18} />}>
                 Submissions
+              </PanelButton>
+            )}
+            {canModerateReviews && (
+              <PanelButton active={activePanel === "reviews"} onClick={() => setActivePanel("reviews")} icon={<Activity size={18} />}>
+                Reviews
               </PanelButton>
             )}
             {hasPermission(session, "admins") && (
@@ -461,8 +484,12 @@ export default function Admin() {
                   <p>
                     {activeSection === "navigation"
                       ? "Arrange menu links with simple page paths and labels."
+                      : activeSection === "socialLinks"
+                        ? "Add public social profiles and extra contact channels."
                       : activeSection === "pages"
                         ? "Edit each page with structured fields and rich-text formatting."
+                        : activeSection === "videos"
+                          ? "Feature public YouTube videos alongside your gallery images."
                         : activeSection === "forms"
                           ? "Update form headings, field labels, and rich-text introductions."
                           : activeSection === "seo"
@@ -495,6 +522,11 @@ export default function Admin() {
                     </label>
                   ))}
                 </div>
+              ) : activeSection === "socialLinks" ? (
+                <SocialLinksEditor
+                  links={parseDraft<SiteContent["socialLinks"]>(draft, content.socialLinks)}
+                  onChange={updateSectionDraft}
+                />
               ) : activeSection === "catalog" ? (
                 <ProductEditor
                   catalog={parseDraft<SiteContent["catalog"]>(draft, content.catalog)}
@@ -503,6 +535,11 @@ export default function Admin() {
               ) : activeSection === "gallery" ? (
                 <GalleryEditor
                   gallery={parseDraft<SiteContent["gallery"]>(draft, content.gallery)}
+                  onChange={updateSectionDraft}
+                />
+              ) : activeSection === "videos" ? (
+                <VideosEditor
+                  videos={parseDraft<SiteContent["videos"]>(draft, content.videos)}
                   onChange={updateSectionDraft}
                 />
               ) : activeSection === "navigation" ? (
@@ -538,7 +575,8 @@ export default function Admin() {
             </section>
           )}
 
-          {activePanel === "submissions" && canViewSubmissions && <SubmissionManager />}
+          {activePanel === "submissions" && canViewSubmissions && <SubmissionManager canDelete={canDeleteSubmissions} />}
+          {activePanel === "reviews" && canModerateReviews && <ReviewManager />}
           {activePanel === "admins" && hasPermission(session, "admins") && <RoleManager session={session} />}
           {activePanel === "account" && (
             <section className="cms-account-grid">
@@ -1019,7 +1057,7 @@ function MediaManager({
   );
 }
 
-function SubmissionManager() {
+function SubmissionManager({ canDelete }: { canDelete: boolean }) {
   const [type, setType] = useState<FormKey>("orders");
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [message, setMessage] = useState("");
@@ -1125,9 +1163,11 @@ function SubmissionManager() {
                   <span className="cms-submission-type">{formLabels[type]}</span>
                   <time>{formatDate(submission.createdAt)}</time>
                 </div>
-                <button className="cms-text-button danger" onClick={() => void removeSubmission(submission.id)} disabled={busy || loading}>
-                  <Trash2 size={15} /> Delete
-                </button>
+                {canDelete && (
+                  <button className="cms-text-button danger" onClick={() => void removeSubmission(submission.id)} disabled={busy || loading}>
+                    <Trash2 size={15} /> Delete
+                  </button>
+                )}
               </div>
               <dl className="cms-submission-data">
                 {Object.entries(submission.data).map(([key, value]) => (
@@ -1154,9 +1194,128 @@ function SubmissionManager() {
   );
 }
 
+function ReviewManager() {
+  const [status, setStatus] = useState<"pending" | "approved" | "rejected" | "all">("pending");
+  const [reviews, setReviews] = useState<ModeratedReview[]>([]);
+  const [message, setMessage] = useState("");
+  const [busyId, setBusyId] = useState<number>();
+  const [loading, setLoading] = useState(true);
+
+  const loadReviews = useCallback(async () => {
+    const result = await api<{ reviews: ModeratedReview[] }>(
+      `/api/admin/reviews?status=${status}&limit=100`,
+    );
+    setReviews(result.reviews);
+  }, [status]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setMessage("");
+    void loadReviews()
+      .catch((error: unknown) => {
+        if (active) setMessage(error instanceof Error ? error.message : "Could not load reviews.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadReviews]);
+
+  async function updateReview(review: ModeratedReview, nextStatus: ModeratedReview["status"]) {
+    setBusyId(review.id);
+    setMessage("");
+    try {
+      await api("/api/admin/reviews", {
+        method: "PUT",
+        body: JSON.stringify({ id: review.id, status: nextStatus }),
+      });
+      await loadReviews();
+      setMessage("Review status updated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update this review.");
+    } finally {
+      setBusyId(undefined);
+    }
+  }
+
+  return (
+    <section className="cms-card cms-submissions-panel">
+      <div className="cms-card-heading">
+        <div>
+          <p className="cms-eyebrow">PUBLIC FEEDBACK</p>
+          <h2>Review moderation</h2>
+          <p>Only reviews with explicit permission are eligible to appear on the public site.</p>
+        </div>
+        <span className="cms-result-count">{reviews.length} reviews</span>
+      </div>
+      <label className="cms-field-label">
+        Review status
+        <select className="cms-input" value={status} onChange={(event) => setStatus(event.target.value as typeof status)} disabled={loading || !!busyId}>
+          <option value="pending">Pending</option>
+          <option value="approved">Published</option>
+          <option value="rejected">Rejected</option>
+          <option value="all">All reviews</option>
+        </select>
+      </label>
+      <p role="status" className={message ? "cms-status-message" : "sr-only"}>{message}</p>
+      {loading ? (
+        <p className="cms-empty-state">Loading reviews…</p>
+      ) : reviews.length ? (
+        <div className="cms-submission-list">
+          {reviews.map((review) => (
+            <article key={review.id} className="cms-submission-card">
+              <div className="cms-submission-heading">
+                <div>
+                  <span className="cms-submission-type">{review.status}</span>
+                  <time>{formatDate(review.createdAt)}</time>
+                </div>
+                <span aria-label={`${review.rating} out of 5 stars`}>{review.rating} / 5 stars</span>
+              </div>
+              <p><strong>{review.name}</strong></p>
+              <p className="whitespace-pre-wrap">{review.review}</p>
+              {!review.publicConsent && (
+                <p className="cms-status-message">Private feedback: the customer did not grant permission to publish this review.</p>
+              )}
+              <div className="cms-inline-actions">
+                {review.status === "pending" && review.publicConsent && (
+                  <button className="cms-primary-button" onClick={() => void updateReview(review, "approved")} disabled={busyId === review.id}>
+                    {busyId === review.id ? "Saving…" : "Approve and publish"}
+                  </button>
+                )}
+                {review.status === "approved" && (
+                  <button className="cms-secondary-button" onClick={() => void updateReview(review, "pending")} disabled={busyId === review.id}>
+                    Unpublish
+                  </button>
+                )}
+                {review.status !== "rejected" && (
+                  <button className="cms-text-button danger" onClick={() => void updateReview(review, "rejected")} disabled={busyId === review.id}>
+                    Reject
+                  </button>
+                )}
+                {review.status === "rejected" && (
+                  <button className="cms-secondary-button" onClick={() => void updateReview(review, "pending")} disabled={busyId === review.id}>
+                    Return to pending
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="cms-empty-state">No reviews found for this status.</p>
+      )}
+    </section>
+  );
+}
+
 function RoleManager({ session }: { session: CmsSession }) {
   const [roles, setRoles] = useState<CmsRole[]>([]);
   const [admins, setAdmins] = useState<CmsAdmin[]>([]);
+  const [adminRoleDrafts, setAdminRoleDrafts] = useState<Record<string, string>>({});
+  const [activity, setActivity] = useState<AdminActivity[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
@@ -1167,29 +1326,49 @@ function RoleManager({ session }: { session: CmsSession }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  function canManageRole(role: CmsRole) {
+    return session.isSuperAdmin || role.permissions.every((permission) => session.permissions.includes(permission));
+  }
+
   const loadRoles = useCallback(async () => {
     const result = await api<{ roles: CmsRole[]; admins: CmsAdmin[] }>("/api/admin/roles");
     setRoles(result.roles);
     setAdmins(result.admins);
-    setSelectedRoleId((current) =>
-      result.roles.some((role) => role.id === current && role.id !== "superadmin")
-        ? current
-        : result.roles.find((role) => role.id !== "superadmin")?.id ?? "",
+    setAdminRoleDrafts(Object.fromEntries(result.admins.map((admin) => [admin.email, admin.roleId])));
+    const assignable = result.roles.filter(
+      (role) => role.id !== "superadmin" && canManageRole(role),
     );
+    setSelectedRoleId((current) =>
+      assignable.some((role) => role.id === current)
+        ? current
+        : assignable[0]?.id ?? "",
+    );
+  }, [session]);
+
+  const loadActivity = useCallback(async () => {
+    const result = await api<{ activity: AdminActivity[] }>("/api/admin/audit");
+    setActivity(result.activity);
   }, []);
 
   useEffect(() => {
     void loadRoles().catch((error: unknown) => {
       setMessage(error instanceof Error ? error.message : "Could not load roles.");
     });
-  }, [loadRoles]);
+    void loadActivity().catch((error: unknown) => {
+      setMessage(error instanceof Error ? error.message : "Could not load recent activity.");
+    });
+  }, [loadActivity, loadRoles]);
 
   function togglePermission(permission: CmsPermission) {
-    setRolePermissions((current) =>
-      current.includes(permission)
+    setRolePermissions((current) => {
+      if (permission === "delete_submissions" && !current.includes("submissions")) return current;
+      if (permission === "submissions" && current.includes(permission)) {
+        return current.filter((item) => item !== permission && item !== "delete_submissions");
+      }
+      return current.includes(permission)
         ? current.filter((item) => item !== permission)
-        : [...current, permission],
-    );
+        : [...current, permission];
+    });
   }
 
   async function saveRole(event: FormEvent<HTMLFormElement>) {
@@ -1210,6 +1389,7 @@ function RoleManager({ session }: { session: CmsSession }) {
       setRolePermissions([]);
       setEditingRoleId(undefined);
       await loadRoles();
+      await loadActivity();
       setMessage("Role saved.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save this role.");
@@ -1233,7 +1413,9 @@ function RoleManager({ session }: { session: CmsSession }) {
         }),
       });
       setAdminEmail("");
+      setAdminPassword("");
       await loadRoles();
+      await loadActivity();
       setMessage("Administrator saved. Share their initial password with them privately.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save this administrator.");
@@ -1266,6 +1448,7 @@ function RoleManager({ session }: { session: CmsSession }) {
         ),
       });
       await loadRoles();
+      await loadActivity();
       setMessage(`${kind === "role" ? "Role" : "Administrator"} deleted.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : `Could not delete this ${kind}.`);
@@ -1280,17 +1463,39 @@ function RoleManager({ session }: { session: CmsSession }) {
     setRolePermissions(role.permissions);
   }
 
-  const assignableRoles = roles.filter((role) => role.id !== "superadmin");
+  async function saveAdminRole(admin: CmsAdmin) {
+    const roleId = adminRoleDrafts[admin.email] ?? admin.roleId;
+    setBusy(true);
+    setMessage("");
+    try {
+      await api("/api/admin/roles", {
+        method: "PUT",
+        body: JSON.stringify({ kind: "admin-role", email: admin.email, roleId }),
+      });
+      await loadRoles();
+      await loadActivity();
+      setMessage("Administrator role updated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update this administrator's role.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const assignableRoles = roles.filter((role) => role.id !== "superadmin" && canManageRole(role));
 
   return (
     <section className="space-y-6">
       <h2>Admins and delegated roles</h2>
       <p>
-        Super admins can grant any permission. Other administrators can only delegate permissions
-        they already have. Each admin uses an individual password and can change it after signing in.
+        Administrators can only assign or manage roles whose permissions fit within their own access.
+        Viewing and deleting submissions are separate permissions. Role changes take effect immediately.
       </p>
       <form className="space-y-3 border p-4" onSubmit={(event) => void saveRole(event)}>
         <h3>{editingRoleId ? "Edit role" : "Create role"}</h3>
+        {editingRoleId && (admins.filter((admin) => admin.roleId === editingRoleId).length > 0) && (
+          <p>Changes apply immediately to {admins.filter((admin) => admin.roleId === editingRoleId).length} assigned administrator(s).</p>
+        )}
         <label className="block max-w-md">
           Role name
           <input
@@ -1305,12 +1510,13 @@ function RoleManager({ session }: { session: CmsSession }) {
           <legend>Permissions</legend>
           {cmsPermissions.map(({ id, label }) => {
             const allowed = session.isSuperAdmin || session.permissions.includes(id);
+            const dependencyMissing = id === "delete_submissions" && !rolePermissions.includes("submissions");
             return (
               <label key={id} className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   checked={rolePermissions.includes(id)}
-                  disabled={!allowed}
+                  disabled={!allowed || dependencyMissing}
                   onChange={() => togglePermission(id)}
                 />
                 {label}
@@ -1342,14 +1548,21 @@ function RoleManager({ session }: { session: CmsSession }) {
           <article key={role.id} className="flex flex-wrap items-center justify-between gap-3 border p-3">
             <div>
               <strong>{role.name}</strong>
+              <p>{admins.filter((admin) => admin.roleId === role.id).length} assigned administrator(s)</p>
               <p>{role.permissions.map((permission) =>
                 cmsPermissions.find((entry) => entry.id === permission)?.label ?? permission,
               ).join(", ") || "No permissions"}</p>
             </div>
             {role.id !== "superadmin" && (
               <div className="flex gap-3">
-                <button className="underline" onClick={() => editRole(role)}>Edit</button>
-                <button className="underline" onClick={() => void deleteEntry("role", role)} disabled={busy}>
+                <button className="underline" onClick={() => editRole(role)} disabled={!canManageRole(role)}>
+                  Edit
+                </button>
+                <button
+                  className="underline"
+                  onClick={() => void deleteEntry("role", role)}
+                  disabled={busy || !canManageRole(role) || admins.some((admin) => admin.roleId === role.id)}
+                >
                   Delete
                 </button>
               </div>
@@ -1359,7 +1572,8 @@ function RoleManager({ session }: { session: CmsSession }) {
       </div>
 
       <form className="space-y-3 border p-4" onSubmit={(event) => void assignAdmin(event)}>
-        <h3>Assign administrator</h3>
+        <h3>Create or reset administrator access</h3>
+        <p>Using an existing email resets that account's password and can change its role.</p>
         <label className="block max-w-md">
           Email
           <input
@@ -1371,7 +1585,7 @@ function RoleManager({ session }: { session: CmsSession }) {
           />
         </label>
         <label className="block max-w-md">
-          Initial password (8+ characters)
+          Temporary password (8+ characters)
           <input
             className="field"
             type={showAdminPassword ? "text" : "password"}
@@ -1430,16 +1644,65 @@ function RoleManager({ session }: { session: CmsSession }) {
               <p>{admin.isSuperAdmin ? "Super admin" : admin.roleName}</p>
             </div>
             {!admin.isSuperAdmin && (
-              <button
-                className="underline"
-                onClick={() => void deleteEntry("admin", admin)}
-                disabled={busy}
-              >
-                Remove
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                {(() => {
+                  const currentRole = roles.find((role) => role.id === admin.roleId);
+                  const canManageAdmin = admin.email !== session.email && !!currentRole && canManageRole(currentRole);
+                  return canManageAdmin ? (
+                    <>
+                      <label className="cms-field-label">
+                        Role
+                        <select
+                          className="cms-input"
+                          aria-label={`Role for ${admin.email}`}
+                          value={adminRoleDrafts[admin.email] ?? admin.roleId}
+                          onChange={(event) => setAdminRoleDrafts((current) => ({ ...current, [admin.email]: event.target.value }))}
+                          disabled={busy}
+                        >
+                          {assignableRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                        </select>
+                      </label>
+                      <button
+                        className="underline"
+                        onClick={() => void saveAdminRole(admin)}
+                        disabled={busy || (adminRoleDrafts[admin.email] ?? admin.roleId) === admin.roleId}
+                      >
+                        Save role
+                      </button>
+                      <button
+                        className="underline"
+                        onClick={() => void deleteEntry("admin", admin)}
+                        disabled={busy}
+                      >
+                        Remove
+                      </button>
+                    </>
+                  ) : null;
+                })()}
+              </div>
             )}
           </article>
         ))}
+      </div>
+      <div className="space-y-2">
+        <div className="cms-card-heading">
+          <div><h3>Recent activity</h3><p>Role, account, content, and moderation changes.</p></div>
+          <Activity size={18} />
+        </div>
+        {activity.length ? (
+          <ul className="cms-activity-list">
+            {activity.map((entry, index) => (
+              <li key={`${entry.createdAt}-${entry.action}-${index}`}>
+                <time>{formatDate(entry.createdAt)}</time>
+                <strong>{entry.action.replace(/[._]/g, " ")}</strong>
+                <span>{entry.target}</span>
+                <small>by {entry.actor}</small>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="cms-empty-state">No administrative activity recorded yet.</p>
+        )}
       </div>
       <p role="status">{message}</p>
     </section>

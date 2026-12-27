@@ -5,17 +5,21 @@ export const cmsPermissions = [
   { id: "gallery", label: "Gallery and media" },
   { id: "forms", label: "Form copy" },
   { id: "seo", label: "SEO" },
-  { id: "submissions", label: "Form submissions" },
+  { id: "submissions", label: "View form submissions" },
+  { id: "delete_submissions", label: "Delete form submissions" },
+  { id: "review_moderation", label: "Publish customer reviews" },
   { id: "admins", label: "Admins and roles" },
 ] as const;
 
 export type CmsPermission = (typeof cmsPermissions)[number]["id"];
 export type CmsSection =
   | "site"
+  | "socialLinks"
   | "navigation"
   | "pages"
   | "catalog"
   | "gallery"
+  | "videos"
   | "forms"
   | "seo";
 export type FormKey = "orders" | "feedback" | "registrations" | "newsletter";
@@ -38,6 +42,7 @@ export type SiteContent = {
     address: string;
     map: string;
   };
+  socialLinks: Array<{ id: string; label: string; url: string }>;
   navigation: Array<{ path: string; label: string }>;
   pages: {
     home: {
@@ -90,6 +95,7 @@ export type SiteContent = {
   gallery: {
     items: Array<{ id: string; img: string; caption: string }>;
   };
+  videos: Array<{ id: string; title: string; url: string }>;
   forms: Record<FormKey, FormCopy>;
   seo: Record<string, { title: string; description: string; image: string }>;
 };
@@ -115,10 +121,12 @@ export type CmsAdmin = {
 
 export const contentPermission: Record<CmsSection, CmsPermission> = {
   site: "site_info",
+  socialLinks: "site_info",
   navigation: "pages_navigation",
   pages: "pages_navigation",
   catalog: "catalog",
   gallery: "gallery",
+  videos: "gallery",
   forms: "forms",
   seo: "seo",
 };

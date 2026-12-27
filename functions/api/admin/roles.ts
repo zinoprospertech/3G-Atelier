@@ -12,7 +12,8 @@ import type { CmsPermission } from "../../../src/cms";
 
 type RoleRequest =
   | { kind: "role"; name?: unknown; permissions?: unknown; id?: unknown }
-  | { kind: "admin"; email?: unknown; roleId?: unknown; password?: unknown };
+  | { kind: "admin"; email?: unknown; roleId?: unknown; password?: unknown }
+  | { kind: "admin-role"; email?: unknown; roleId?: unknown };
 
 async function readRole(env: CmsEnv, id: string) {
   return env.DB.prepare("SELECT id, name, permissions FROM cms_roles WHERE id = ?")
@@ -50,11 +51,26 @@ async function saveAdmin(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return jsonResponse({ message: "Enter a valid email address." }, 400);
   }
-  if (email === actor.email && !actor.isSuperAdmin) {
+  if (email === actor.email) {
     return jsonResponse({ message: "You cannot change your own role." }, 403);
   }
 
   try {
+    const currentAdmin = await env.DB.prepare(
+      "SELECT role_id, is_superadmin FROM cms_admins WHERE email = ?",
+    )
+      .bind(email)
+      .first<{ role_id: string; is_superadmin: number }>();
+    if (currentAdmin?.is_superadmin === 1) {
+      return jsonResponse({ message: "Super admin assignments cannot be changed here." }, 403);
+    }
+    if (currentAdmin) {
+      const currentRole = await readRole(env, currentAdmin.role_id);
+      if (!currentRole || !canGrant(actor, parseRole(currentRole).permissions)) {
+        return jsonResponse({ message: "You cannot manage an administrator with permissions you do not have." }, 403);
+      }
+    }
+
     const roleRow = await readRole(env, roleIdValue);
     if (!roleRow || roleRow.id === "superadmin") {
       return jsonResponse({ message: "Choose an assignable role." }, 400);
@@ -85,6 +101,60 @@ async function saveAdmin(
   } catch (error) {
     console.error("Could not save CMS administrator.", error);
     return jsonResponse({ message: "Could not save this administrator." }, 500);
+  }
+}
+
+async function saveAdminRole(
+  env: CmsEnv,
+  actor: CmsActor,
+  emailValue: unknown,
+  roleIdValue: unknown,
+) {
+  if (typeof emailValue !== "string" || typeof roleIdValue !== "string") {
+    return jsonResponse({ message: "Choose an administrator and role." }, 400);
+  }
+  const email = emailValue.trim().toLowerCase();
+  if (email === actor.email) {
+    return jsonResponse({ message: "You cannot change your own role." }, 403);
+  }
+
+  try {
+    const target = await env.DB.prepare(
+      "SELECT role_id, is_superadmin FROM cms_admins WHERE email = ?",
+    )
+      .bind(email)
+      .first<{ role_id: string; is_superadmin: number }>();
+    if (!target) return jsonResponse({ message: "Administrator not found." }, 404);
+    if (target.is_superadmin === 1) {
+      return jsonResponse({ message: "Super admin assignments cannot be changed here." }, 403);
+    }
+    const currentRole = await readRole(env, target.role_id);
+    if (!currentRole || !canGrant(actor, parseRole(currentRole).permissions)) {
+      return jsonResponse({ message: "You cannot manage an administrator with permissions you do not have." }, 403);
+    }
+
+    const nextRole = await readRole(env, roleIdValue);
+    if (!nextRole || nextRole.id === "superadmin") {
+      return jsonResponse({ message: "Choose an assignable role." }, 400);
+    }
+    const parsedNextRole = parseRole(nextRole);
+    if (!canGrant(actor, parsedNextRole.permissions)) {
+      return jsonResponse({ message: "You cannot grant permissions you do not have." }, 403);
+    }
+
+    const updated = await env.DB.prepare(
+      "UPDATE cms_admins SET role_id = ? WHERE email = ? AND role_id = ? AND is_superadmin = 0",
+    )
+      .bind(nextRole.id, email, target.role_id)
+      .run();
+    if (!updated.meta.changes) {
+      return jsonResponse({ message: "Administrator changed before the role update. Reload and try again." }, 409);
+    }
+    await writeAudit(env, actor, "admin.role.update", email);
+    return jsonResponse({ message: "Administrator role updated." });
+  } catch (error) {
+    console.error(`Could not update the role for CMS administrator ${email}.`, error);
+    return jsonResponse({ message: "Could not update this administrator's role." }, 500);
   }
 }
 
@@ -131,6 +201,9 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
   if (body.kind === "admin") {
     return saveAdmin(env, result.actor, body.email, body.roleId, body.password);
   }
+  if (body.kind === "admin-role") {
+    return jsonResponse({ message: "Use PUT to change an administrator's role." }, 405);
+  }
   if (body.kind !== "role" || typeof body.name !== "string") {
     return jsonResponse({ message: "Choose a role or administrator action." }, 400);
   }
@@ -168,6 +241,9 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
   if (body.kind === "admin") {
     return saveAdmin(env, result.actor, body.email, body.roleId, body.password);
   }
+  if (body.kind === "admin-role") {
+    return saveAdminRole(env, result.actor, body.email, body.roleId);
+  }
   if (
     body.kind !== "role" ||
     typeof body.id !== "string" ||
@@ -186,6 +262,11 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
   }
 
   try {
+    const currentRole = await readRole(env, body.id);
+    if (!currentRole) return jsonResponse({ message: "Role not found." }, 404);
+    if (!canGrant(result.actor, parseRole(currentRole).permissions)) {
+      return jsonResponse({ message: "You cannot manage a role with permissions you do not have." }, 403);
+    }
     const update = await env.DB.prepare(
       "UPDATE cms_roles SET name = ?, permissions = ? WHERE id = ?",
     )
@@ -217,15 +298,26 @@ export const onRequestDelete: PagesFunction<CmsEnv> = async ({ request, env }) =
     }
     try {
       const target = await env.DB.prepare(
-        "SELECT is_superadmin FROM cms_admins WHERE email = ?",
+        "SELECT role_id, is_superadmin FROM cms_admins WHERE email = ?",
       )
         .bind(email)
-        .first<{ is_superadmin: number }>();
+        .first<{ role_id: string; is_superadmin: number }>();
       if (!target) return jsonResponse({ message: "Administrator not found." }, 404);
       if (target.is_superadmin === 1) {
         return jsonResponse({ message: "Super admins cannot be removed here." }, 403);
       }
-      await env.DB.prepare("DELETE FROM cms_admins WHERE email = ?").bind(email).run();
+      const role = await readRole(env, target.role_id);
+      if (!role || !canGrant(result.actor, parseRole(role).permissions)) {
+        return jsonResponse({ message: "You cannot remove an administrator with permissions you do not have." }, 403);
+      }
+      const removed = await env.DB.prepare(
+        "DELETE FROM cms_admins WHERE email = ? AND role_id = ? AND is_superadmin = 0",
+      )
+        .bind(email, target.role_id)
+        .run();
+      if (!removed.meta.changes) {
+        return jsonResponse({ message: "Administrator changed before removal. Reload and try again." }, 409);
+      }
       await writeAudit(env, result.actor, "admin.remove", email);
       return jsonResponse({ message: "Administrator removed." });
     } catch (error) {
@@ -238,6 +330,11 @@ export const onRequestDelete: PagesFunction<CmsEnv> = async ({ request, env }) =
     return jsonResponse({ message: "Choose a deletable role." }, 400);
   }
   try {
+    const role = await readRole(env, body.id);
+    if (!role) return jsonResponse({ message: "Role not found." }, 404);
+    if (!canGrant(result.actor, parseRole(role).permissions)) {
+      return jsonResponse({ message: "You cannot delete a role with permissions you do not have." }, 403);
+    }
     const assigned = await env.DB.prepare(
       "SELECT COUNT(*) AS count FROM cms_admins WHERE role_id = ?",
     )

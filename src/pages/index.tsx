@@ -1,1 +1,1 @@
-export { About, Book, Gallery, Home, Privacy, Sewing } from "./content-pages";
+export { About, Book, Gallery, Home, Privacy, Reviews, Services, Sewing } from "./content-pages";

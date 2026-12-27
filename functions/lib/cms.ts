@@ -24,10 +24,12 @@ export type AuthResult = { actor?: CmsActor; response?: Response };
 const permissionIds = new Set<string>(cmsPermissions.map(({ id }) => id));
 const contentSections = new Set<CmsSection>([
   "site",
+  "socialLinks",
   "navigation",
   "pages",
   "catalog",
   "gallery",
+  "videos",
   "forms",
   "seo",
 ]);
@@ -217,10 +219,11 @@ async function loadAdmin(email: string, env: CmsEnv) {
   let permissions: CmsPermission[];
   try {
     const parsed = JSON.parse(role.permissions) as unknown;
-    if (!Array.isArray(parsed) || parsed.some((permission) => typeof permission !== "string")) {
-      throw new Error("Role permissions are not a string array");
+    const parsedPermissions = parsePermissionList(parsed);
+    if (!parsedPermissions) {
+      throw new Error("Role permissions are invalid");
     }
-    permissions = parsed.filter((permission): permission is CmsPermission => permissionIds.has(permission));
+    permissions = parsedPermissions;
   } catch (error) {
     console.error(`Invalid permissions for CMS role ${row.role_id}.`, error);
     throw new Error("CMS role permissions are invalid");
@@ -365,6 +368,31 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
     const site = value as SiteContent["site"];
     return safeImage(site.logo) && safeImage(site.map);
   }
+  if (section === "socialLinks") {
+    const links = value as SiteContent["socialLinks"];
+    return links.every((link) => {
+      if (
+        !link ||
+        typeof link !== "object" ||
+        Object.keys(link).length !== 3 ||
+        typeof link.id !== "string" ||
+        !link.id.trim() ||
+        link.id.length > 100 ||
+        typeof link.label !== "string" ||
+        !link.label.trim() ||
+        link.label.length > 80 ||
+        typeof link.url !== "string" ||
+        link.url.length > 500
+      ) {
+        return false;
+      }
+      try {
+        return ["https:", "mailto:", "tel:"].includes(new URL(link.url).protocol);
+      } catch {
+        return false;
+      }
+    });
+  }
   if (section === "catalog") {
     const catalog = value as SiteContent["catalog"];
     return catalog.products.every((product) => safeImage(product.img));
@@ -372,6 +400,36 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
   if (section === "gallery") {
     const gallery = value as SiteContent["gallery"];
     return gallery.items.every((item) => safeImage(item.img));
+  }
+  if (section === "videos") {
+    const videos = value as SiteContent["videos"];
+    return videos.every((video) => {
+      if (
+        !video ||
+        typeof video !== "object" ||
+        Object.keys(video).length !== 3 ||
+        typeof video.id !== "string" ||
+        !video.id.trim() ||
+        video.id.length > 100 ||
+        typeof video.title !== "string" ||
+        !video.title.trim() ||
+        video.title.length > 120 ||
+        typeof video.url !== "string" ||
+        video.url.length > 500
+      ) {
+        return false;
+      }
+      try {
+        const url = new URL(video.url);
+        return (
+          url.protocol === "https:" &&
+          ["www.youtube.com", "www.youtube-nocookie.com"].includes(url.hostname) &&
+          /^\/embed\/[\w-]{11}$/.test(url.pathname)
+        );
+      } catch {
+        return false;
+      }
+    });
   }
   if (section === "pages") {
     const pages = value as SiteContent["pages"];
@@ -403,7 +461,11 @@ export function parsePermissionList(value: unknown): CmsPermission[] | undefined
   ) {
     return undefined;
   }
-  return [...new Set(value)] as CmsPermission[];
+  const permissions = [...new Set(value)] as CmsPermission[];
+  if (permissions.includes("delete_submissions") && !permissions.includes("submissions")) {
+    return undefined;
+  }
+  return permissions;
 }
 
 export type { CmsAdmin, CmsRole };

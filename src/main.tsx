@@ -9,7 +9,7 @@ import {
 } from "react-router-dom";
 import { Menu } from "lucide-react";
 import { useContent, ContentProvider } from "./data/content-context";
-import { About, Book, Gallery, Home, Privacy, Sewing } from "./pages";
+import { About, Book, Gallery, Home, Privacy, Reviews, Services, Sewing } from "./pages";
 import Form from "./components/Form";
 import "./index.css";
 
@@ -55,9 +55,11 @@ function PublicSite() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/about" element={<About />} />
+        <Route path="/services" element={<Services />} />
         <Route path="/the-sewing-room" element={<Sewing />} />
         <Route path="/galllery" element={<Gallery />} />
         <Route path="/gallery" element={<Gallery />} />
+        <Route path="/reviews" element={<Reviews />} />
         <Route path="/contact-page" element={<Book />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="*" element={<Home />} />
@@ -67,6 +69,25 @@ function PublicSite() {
           <h3>Location</h3>
           <a className="underline" href={content.site.map}>{content.site.address} (directions)</a>
         </div>
+        {content.socialLinks.length > 0 && (
+          <div>
+            <h3>Connect with us</h3>
+            {content.socialLinks.map(({ id, label, url }) => {
+              const external = url.startsWith("https://");
+              return (
+                <a
+                  key={id}
+                  className="block underline"
+                  href={url}
+                  target={external ? "_blank" : undefined}
+                  rel={external ? "noreferrer" : undefined}
+                >
+                  {label}
+                </a>
+              );
+            })}
+          </div>
+        )}
         <div>
           <h3>Hours</h3>
           {content.site.hours}

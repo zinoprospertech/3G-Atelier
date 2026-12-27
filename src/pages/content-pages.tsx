@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useContent } from "../data/content-context";
-import { waLink } from "../data/site";
+import { serviceWaLink, waLink } from "../data/site";
 import Form from "../components/Form";
 import RichText from "../components/RichText";
 
@@ -134,6 +134,98 @@ export function Sewing() {
   );
 }
 
+export function Services() {
+  const { content } = useContent();
+  const services = content.pages.home.offers;
+  return (
+    <Page>
+      <h1>Services</h1>
+      <p>Thoughtful design, expert tailoring, and personal styling for every occasion.</p>
+      <div className="grid3 mt-6">
+        {services.map((service) => (
+          <article key={service.title}>
+            <h2>{service.title}</h2>
+            <RichText value={service.body} />
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link className="btn" to={`/contact-page?item=${encodeURIComponent(service.title)}`}>
+                Request a fitting
+              </Link>
+              <a className="underline" href={serviceWaLink(service, content.site.wa)} target="_blank" rel="noreferrer">
+                Ask on WhatsApp
+              </a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </Page>
+  );
+}
+
+type PublicReview = {
+  id: number;
+  name: string;
+  review: string;
+  rating: number;
+  createdAt: string;
+};
+
+export function Reviews() {
+  const [reviews, setReviews] = useState<PublicReview[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/reviews", { headers: { accept: "application/json" } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Reviews request failed with HTTP ${response.status}`);
+        const result = (await response.json()) as { reviews?: PublicReview[] };
+        if (!Array.isArray(result.reviews)) throw new Error("Reviews response is invalid.");
+        if (active) setReviews(result.reviews);
+      })
+      .catch((reason: unknown) => {
+        console.error("Could not load published reviews.", reason);
+        if (active) setError("Reviews are temporarily unavailable. Please try again later.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <Page>
+      <h1>Client reviews</h1>
+      <p>Read feedback shared by clients who chose to publish their experience.</p>
+      {loading ? (
+        <p role="status">Loading reviews…</p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : reviews.length ? (
+        <div className="grid3 mt-6">
+          {reviews.map((review) => (
+            <article key={review.id}>
+              <p aria-label={`${review.rating} out of 5 stars`} className="text-brass">
+                {"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}
+              </p>
+              <RichText value={review.review} />
+              <p><strong>{review.name}</strong></p>
+              <time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString()}</time>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-6">There are no published reviews yet. Be the first to share your experience.</p>
+      )}
+      <section className="mt-10">
+        <Form type="feedback" />
+      </section>
+    </Page>
+  );
+}
+
 export function Gallery() {
   const { content } = useContent();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -193,6 +285,24 @@ export function Gallery() {
           </figure>
         ))}
       </div>
+      {content.videos.length > 0 && (
+        <div className="grid3 mt-6">
+          {content.videos.map((video) => (
+            <figure key={video.id}>
+              <iframe
+                className="aspect-video w-full"
+                src={video.url}
+                title={video.title}
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+              <figcaption>{video.title}</figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
       <dialog ref={dialog} className="m-auto p-3 backdrop:bg-black/80">
         <img src={zoom.img} alt={zoom.name} className="max-h-[80vh] max-w-[90vw]" />
         <form method="dialog"><button className="btn mt-2">Close</button></form>

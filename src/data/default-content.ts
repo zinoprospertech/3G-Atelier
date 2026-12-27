@@ -15,11 +15,14 @@ export const defaultContent: SiteContent = {
     logo: "/images/logo.png",
     ...site,
   },
+  socialLinks: [],
   navigation: [
     { path: "/", label: "Atelier" },
     { path: "/about", label: "Behind the Seams" },
+    { path: "/services", label: "Services" },
     { path: "/the-sewing-room", label: "The Sewing Room" },
     { path: "/galllery", label: "Gallery" },
+    { path: "/reviews", label: "Reviews" },
   ],
   pages: {
     home: {
@@ -127,7 +130,7 @@ export const defaultContent: SiteContent = {
     contact: { title: "Book A Fitting", heading: "Book A Fitting" },
     privacy: {
       title: "Privacy",
-      body: "Details you send through our forms are stored in our database and used only to respond to your request. Cloudflare Turnstile checks for spam. Contact us to have your details removed.",
+      body: "Details you send through our forms are stored to respond to your request. Reviews stay private unless you choose to share them publicly and an administrator approves them. Cloudflare Turnstile checks for spam. Contact us to have your details removed.",
     },
   },
   catalog: {
@@ -143,6 +146,7 @@ export const defaultContent: SiteContent = {
       caption,
     })),
   },
+  videos: [],
   forms: {
     orders: formCopy("orders"),
     feedback: formCopy("feedback"),
@@ -160,6 +164,11 @@ export const defaultContent: SiteContent = {
       description: "Learn about the craft and mission of 3G Fashion Atelier.",
       image: "/images/about.jpg",
     },
+    "/services": {
+      title: "Services | 3G Fashion Atelier",
+      description: "Explore tailoring, couture, ready-to-wear, and styling services.",
+      image: "/images/p1.png",
+    },
     "/the-sewing-room": {
       title: "The Sewing Room | 3G Fashion Atelier",
       description: "Fabric care and custom styling tips from 3G Fashion Atelier.",
@@ -173,6 +182,11 @@ export const defaultContent: SiteContent = {
     "/contact-page": {
       title: "Book A Fitting | 3G Fashion Atelier",
       description: "Contact 3G Fashion Atelier to arrange a fitting.",
+      image: "/images/p1.png",
+    },
+    "/reviews": {
+      title: "Client Reviews | 3G Fashion Atelier",
+      description: "Read approved client reviews and share your experience.",
       image: "/images/p1.png",
     },
     "/privacy": {

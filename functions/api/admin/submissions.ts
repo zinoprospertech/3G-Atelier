@@ -35,7 +35,7 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
 };
 
 export const onRequestDelete: PagesFunction<CmsEnv> = async ({ request, env }) => {
-  const result = await requirePermission(request, env, "submissions");
+  const result = await requirePermission(request, env, "delete_submissions");
   if (result.response || !result.actor) return result.response!;
   const table = getTable(request);
   const id = Number(new URL(request.url).searchParams.get("id"));
