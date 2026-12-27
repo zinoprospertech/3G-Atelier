@@ -1,4 +1,27 @@
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  ArrowUpRight,
+  ExternalLink,
+  Images,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import {
   cmsPermissions,
   type CmsAdmin,
@@ -6,6 +29,7 @@ import {
   type CmsRole,
   type CmsSection,
   type CmsSession,
+  type FormKey,
   type SiteContent,
 } from "../cms";
 import { useContent } from "../data/content-context";
@@ -17,7 +41,20 @@ type Submission = {
   data: Record<string, string>;
   createdAt: string;
 };
+type OverviewSubmission = Submission & { type: FormKey };
+type DashboardOverview = {
+  submissionCounts: Record<FormKey, number> | null;
+  recentSubmissions: OverviewSubmission[];
+};
 type MediaItem = { key: string; url: string; size: number; uploadedAt: string };
+type AdminPanel = "overview" | "content" | "submissions" | "admins" | "account";
+
+const formLabels: Record<FormKey, string> = {
+  orders: "Orders",
+  feedback: "Feedback",
+  registrations: "Registrations",
+  newsletter: "Newsletter",
+};
 
 const sections: Array<{ id: CmsSection; label: string; permission: CmsPermission }> = [
   { id: "site", label: "Business details", permission: "site_info" },
@@ -96,7 +133,7 @@ export default function Admin() {
   const [siteDraft, setSiteDraft] = useState<SiteContent["site"]>(defaultContent.site);
   const [loadError, setLoadError] = useState("");
   const [activeSection, setActiveSection] = useState<CmsSection>("site");
-  const [activePanel, setActivePanel] = useState<"content" | "submissions" | "admins">("content");
+  const [activePanel, setActivePanel] = useState<AdminPanel>("overview");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -262,220 +299,579 @@ export default function Admin() {
 
   if (!session) {
     return (
-      <main className="mx-auto max-w-xl space-y-4 px-5 py-12">
-        <h1>3G Atelier CMS</h1>
-        {authRequired ? (
-          <form className="space-y-4" onSubmit={(event) => void signIn(event)}>
-            <p>Sign in with your CMS email and password.</p>
-            <label className="block">
-              Email
-              <input
-                className="field"
-                type="email"
-                autoComplete="username"
-                value={loginEmail}
-                onChange={(event) => setLoginEmail(event.target.value)}
-                required
-              />
-            </label>
-            <label className="block">
-              Password
-              <input
-                className="field"
-                type="password"
-                autoComplete="current-password"
-                value={loginPassword}
-                onChange={(event) => setLoginPassword(event.target.value)}
-                required
-              />
-            </label>
-            <button className="btn" disabled={loginBusy}>
-              {loginBusy ? "Signing in…" : "Sign in"}
-            </button>
-            {loadError && <p role="alert">{loadError}</p>}
-          </form>
-        ) : loadError ? (
-          <p role="alert">{loadError}</p>
-        ) : (
-          <p>Checking CMS sign-in…</p>
-        )}
-        {!authRequired && loadError && (
-          <p>
-            The public site remains available. If this is a new CMS deployment, check its required
-            session secret and database migrations.
-          </p>
-        )}
-        <a className="underline" href="/">Return to the public site</a>
+      <main className="cms-login">
+        <section className="cms-login-card">
+          <p className="cms-eyebrow">3G FASHION ATELIER</p>
+          <h1>Welcome back</h1>
+          <p>Sign in to manage your atelier website.</p>
+          {authRequired ? (
+            <form onSubmit={(event) => void signIn(event)}>
+              <label className="cms-field-label">
+                Email
+                <input className="cms-input" type="email" autoComplete="username" value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} required />
+              </label>
+              <label className="cms-field-label">
+                Password
+                <input className="cms-input" type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required />
+              </label>
+              <button className="cms-primary-button" disabled={loginBusy}>{loginBusy ? "Signing in…" : "Sign in"}</button>
+              {loadError && <p className="cms-error" role="alert">{loadError}</p>}
+            </form>
+          ) : loadError ? (
+            <>
+              <p className="cms-error" role="alert">{loadError}</p>
+              <p>The public site remains available. Check the CMS session secret and database migrations.</p>
+            </>
+          ) : (
+            <p>Checking CMS sign-in…</p>
+          )}
+          <a className="cms-text-button" href="/">Return to the public site</a>
+        </section>
       </main>
     );
   }
 
+  const panelDetails: Record<AdminPanel, { title: string; description: string }> = {
+    overview: { title: "Overview", description: "A quick look at your atelier website." },
+    content: { title: "Site content", description: "Keep the public website accurate and up to date." },
+    submissions: { title: "Submissions", description: "Review customer requests and messages." },
+    admins: { title: "Team access", description: "Manage administrators and their permissions." },
+    account: { title: "Account settings", description: "Keep your CMS sign-in details secure." },
+  };
+  const canViewSubmissions = hasPermission(session, "submissions");
+
   return (
-    <main className="mx-auto max-w-7xl space-y-6 px-5 py-8">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-        <div>
-          <h1>3G Atelier CMS</h1>
-          <p>Signed in as {session.email}{session.isSuperAdmin ? " · Super admin" : ""}</p>
-        </div>
-        <div className="flex gap-4">
-          <a className="underline" href="/">View public site</a>
-          <button className="underline" onClick={() => void signOut()}>Sign out</button>
-        </div>
-      </header>
-
-      <details className="border p-4">
-        <summary className="cursor-pointer font-bold">Change your password</summary>
-        <form className="mt-4 max-w-md space-y-3" onSubmit={(event) => void changePassword(event)}>
-          <label className="block">
-            Current password
-            <input
-              className="field"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              required
-            />
-          </label>
-          <label className="block">
-            New password (8+ characters)
-            <input
-              className="field"
-              type={showNewPassword ? "text" : "password"}
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={256}
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              required
-            />
-          </label>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className="underline" onClick={() => setNewPassword(generateStrongPassword())}>
-              Generate strong password
+    <main className="cms-app">
+      <div className="cms-layout">
+        <aside className="cms-sidebar">
+          <a className="cms-brand" href="/" aria-label="3G Atelier CMS home">
+            <span className="cms-brand-mark">3G</span>
+            <span><strong>3G Atelier</strong><small>CONTENT STUDIO</small></span>
+          </a>
+          <div className="cms-sidebar-label">WORKSPACE</div>
+          <nav className="cms-nav" aria-label="CMS sections">
+            <PanelButton active={activePanel === "overview"} onClick={() => setActivePanel("overview")} icon={<LayoutDashboard size={18} />}>
+              Overview
+            </PanelButton>
+            {allowedSections.length > 0 && (
+              <PanelButton active={activePanel === "content"} onClick={() => setActivePanel("content")} icon={<Package size={18} />}>
+                Site content
+              </PanelButton>
+            )}
+            {canViewSubmissions && (
+              <PanelButton active={activePanel === "submissions"} onClick={() => setActivePanel("submissions")} icon={<Inbox size={18} />}>
+                Submissions
+              </PanelButton>
+            )}
+            {hasPermission(session, "admins") && (
+              <PanelButton active={activePanel === "admins"} onClick={() => setActivePanel("admins")} icon={<Users size={18} />}>
+                Team access
+              </PanelButton>
+            )}
+          </nav>
+          <div className="cms-sidebar-spacer" />
+          <a className="cms-public-link" href="/" target="_blank" rel="noreferrer">
+            <span>View public website</span><ExternalLink size={16} />
+          </a>
+          <div className="cms-user-card">
+            <span className="cms-avatar">{session.email.slice(0, 1).toUpperCase()}</span>
+            <span className="cms-user-details"><strong>{session.email}</strong><small>{session.isSuperAdmin ? "Super admin" : "Administrator"}</small></span>
+            <button className="cms-icon-button" aria-label="Account settings" title="Account settings" onClick={() => setActivePanel("account")}>
+              <Settings size={17} />
             </button>
-            <button type="button" className="underline" onClick={() => setShowNewPassword((show) => !show)}>
-              {showNewPassword ? "Hide" : "Show"}
-            </button>
-            <button type="button" className="underline" onClick={() => void copyNewPassword()} disabled={!newPassword}>
-              Copy
+            <button className="cms-icon-button" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}>
+              <LogOut size={17} />
             </button>
           </div>
-          <button className="btn" disabled={busy}>Change password</button>
-          <p role="status">{passwordMessage}</p>
-        </form>
-      </details>
+        </aside>
 
-      <details className="border p-4">
-        <summary className="cursor-pointer font-bold">Change CMS sign-in email</summary>
-        <form className="mt-4 max-w-md space-y-3" onSubmit={(event) => void changeAccountEmail(event)}>
-          <p>Changing this updates the login email for this admin account only.</p>
-          <label className="block">
-            Current password
-            <input
-              className="field"
-              type="password"
-              autoComplete="current-password"
-              value={emailPassword}
-              onChange={(event) => setEmailPassword(event.target.value)}
-              required
-            />
-          </label>
-          <label className="block">
-            New CMS email
-            <input
-              className="field"
-              type="email"
-              autoComplete="email"
-              value={newAccountEmail}
-              onChange={(event) => setNewAccountEmail(event.target.value)}
-              required
-            />
-          </label>
-          <button className="btn" disabled={busy}>Update sign-in email</button>
-          <p role="status">{emailMessage}</p>
-        </form>
-      </details>
-
-      <nav className="flex flex-wrap gap-3" aria-label="CMS sections">
-        {allowedSections.length > 0 && (
-          <button className="btn" onClick={() => setActivePanel("content")}>Content</button>
-        )}
-        {hasPermission(session, "submissions") && (
-          <button className="btn" onClick={() => setActivePanel("submissions")}>Submissions</button>
-        )}
-        {hasPermission(session, "admins") && (
-          <button className="btn" onClick={() => setActivePanel("admins")}>Admins & roles</button>
-        )}
-      </nav>
-
-      {activePanel === "content" && allowedSections.length > 0 && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap gap-2" aria-label="Editable content">
-            {allowedSections.map((section) => (
-              <button
-                key={section.id}
-                className={activeSection === section.id ? "btn" : "border px-4 py-2"}
-                onClick={() => setActiveSection(section.id)}
-              >
-                {section.label}
-              </button>
-            ))}
-          </div>
-          <p>
-            Edit this section as JSON. Keep every displayed field, use double quotes, and save to
-            publish it to the public site.
-          </p>
-          {activeSection === "site" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {siteFields.map(({ key, label, multiline }) => (
-                <label key={key} className="block">
-                  {label}
-                  {multiline ? (
-                    <textarea
-                      className="field"
-                      value={siteDraft[key]}
-                      onChange={(event) => updateSiteField(key, event.target.value)}
-                    />
-                  ) : (
-                    <input
-                      className="field"
-                      type={key === "email" ? "email" : "text"}
-                      value={siteDraft[key]}
-                      onChange={(event) => updateSiteField(key, event.target.value)}
-                    />
-                  )}
-                </label>
-              ))}
+        <section className="cms-workspace">
+          <header className="cms-page-header">
+            <div>
+              <p className="cms-eyebrow">3G FASHION ATELIER / CMS</p>
+              <h1>{panelDetails[activePanel].title}</h1>
+              <p>{panelDetails[activePanel].description}</p>
             </div>
-          ) : (
-            <textarea
-              aria-label={`${activeSection} content JSON`}
-              className="field min-h-[30rem] font-mono text-sm"
-              spellCheck={false}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+            <span className="cms-online-status"><span />Website workspace</span>
+          </header>
+
+          {activePanel === "overview" && (
+            <DashboardOverview
+              content={content}
+              canViewSubmissions={canViewSubmissions}
+              canManageCatalog={allowedSections.some(({ id }) => id === "catalog")}
+              canManageGallery={allowedSections.some(({ id }) => id === "gallery")}
+              onOpen={(panel, section) => {
+                setActivePanel(panel);
+                if (section) setActiveSection(section);
+              }}
             />
           )}
-          <div className="flex flex-wrap items-center gap-4">
-            <button className="btn" onClick={() => void saveContent()} disabled={busy}>
-              {busy ? "Saving…" : "Save content"}
-            </button>
-            <span role="status">{message}</span>
-          </div>
-          {(activeSection === "catalog" || activeSection === "gallery") && (
-            <MediaManager permission={activeSection} onMessage={setMessage} />
+
+          {activePanel === "content" && allowedSections.length > 0 && (
+            <section className="cms-card cms-content-panel">
+              <div className="cms-section-tabs" aria-label="Editable content">
+                {allowedSections.map((section) => (
+                  <button
+                    key={section.id}
+                    className={activeSection === section.id ? "cms-section-tab active" : "cms-section-tab"}
+                    onClick={() => setActiveSection(section.id)}
+                  >
+                    {section.label}
+                  </button>
+                ))}
+              </div>
+              <div className="cms-content-heading">
+                <div>
+                  <h2>{sections.find(({ id }) => id === activeSection)?.label}</h2>
+                  <p>{activeSection === "catalog" || activeSection === "gallery"
+                    ? "Create, edit, and remove items shown on your public website."
+                    : "Update this content and save to publish it to the public website."}</p>
+                </div>
+                {activeSection !== "catalog" && activeSection !== "gallery" && (
+                  <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
+                    {busy ? "Saving…" : "Save changes"}
+                  </button>
+                )}
+              </div>
+              {activeSection === "site" ? (
+                <div className="cms-form-grid">
+                  {siteFields.map(({ key, label, multiline }) => (
+                    <label key={key} className="cms-field-label">
+                      {label}
+                      {multiline ? (
+                        <textarea
+                          className="cms-input"
+                          value={siteDraft[key]}
+                          onChange={(event) => updateSiteField(key, event.target.value)}
+                        />
+                      ) : (
+                        <input
+                          className="cms-input"
+                          type={key === "email" ? "email" : "text"}
+                          value={siteDraft[key]}
+                          onChange={(event) => updateSiteField(key, event.target.value)}
+                        />
+                      )}
+                    </label>
+                  ))}
+                  <div className="cms-save-row">
+                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
+                      {busy ? "Saving…" : "Save changes"}
+                    </button>
+                    <span role="status">{message}</span>
+                  </div>
+                </div>
+              ) : activeSection === "catalog" ? (
+                <>
+                  <ProductEditor
+                    catalog={parseDraft<SiteContent["catalog"]>(draft, content.catalog)}
+                    onChange={(value) => {
+                      setDraft(JSON.stringify(value, null, 2));
+                      setMessage("Unsaved changes — save to publish them.");
+                    }}
+                  />
+                  <div className="cms-save-row">
+                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
+                      {busy ? "Saving…" : "Save products"}
+                    </button>
+                    <span role="status">{message}</span>
+                  </div>
+                  <MediaManager permission="catalog" onMessage={setMessage} />
+                </>
+              ) : activeSection === "gallery" ? (
+                <>
+                  <GalleryEditor
+                    gallery={parseDraft<SiteContent["gallery"]>(draft, content.gallery)}
+                    onChange={(value) => {
+                      setDraft(JSON.stringify(value, null, 2));
+                      setMessage("Unsaved changes — save to publish them.");
+                    }}
+                  />
+                  <div className="cms-save-row">
+                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
+                      {busy ? "Saving…" : "Save gallery"}
+                    </button>
+                    <span role="status">{message}</span>
+                  </div>
+                  <MediaManager permission="gallery" onMessage={setMessage} />
+                </>
+              ) : (
+                <>
+                  <p className="cms-editor-hint">Advanced editor: keep the existing fields and use valid JSON.</p>
+                  <textarea
+                    aria-label={`${activeSection} content JSON`}
+                    className="cms-input cms-json-editor"
+                    spellCheck={false}
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                  <div className="cms-save-row">
+                    <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy}>
+                      {busy ? "Saving…" : "Save changes"}
+                    </button>
+                    <span role="status">{message}</span>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {activePanel === "submissions" && canViewSubmissions && <SubmissionManager />}
+          {activePanel === "admins" && hasPermission(session, "admins") && <RoleManager session={session} />}
+          {activePanel === "account" && (
+            <section className="cms-account-grid">
+              <form className="cms-card cms-account-form" onSubmit={(event) => void changePassword(event)}>
+                <div><h2>Change password</h2><p>Use at least 8 characters and keep it private.</p></div>
+                <label className="cms-field-label">
+                  Current password
+                  <input className="cms-input" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+                </label>
+                <label className="cms-field-label">
+                  New password (8+ characters)
+                  <input className="cms-input" type={showNewPassword ? "text" : "password"} autoComplete="new-password" minLength={8} maxLength={256} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+                </label>
+                <div className="cms-inline-actions">
+                  <button type="button" className="cms-text-button" onClick={() => setNewPassword(generateStrongPassword())}>Generate strong password</button>
+                  <button type="button" className="cms-text-button" onClick={() => setShowNewPassword((show) => !show)}>{showNewPassword ? "Hide" : "Show"}</button>
+                  <button type="button" className="cms-text-button" onClick={() => void copyNewPassword()} disabled={!newPassword}>Copy</button>
+                </div>
+                <button className="cms-primary-button" disabled={busy}>Change password</button>
+                <p role="status" className="cms-status-message">{passwordMessage}</p>
+              </form>
+              <form className="cms-card cms-account-form" onSubmit={(event) => void changeAccountEmail(event)}>
+                <div><h2>Sign-in email</h2><p>Changing this updates the login email for this admin account only.</p></div>
+                <label className="cms-field-label">
+                  Current password
+                  <input className="cms-input" type="password" autoComplete="current-password" value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} required />
+                </label>
+                <label className="cms-field-label">
+                  New CMS email
+                  <input className="cms-input" type="email" autoComplete="email" value={newAccountEmail} onChange={(event) => setNewAccountEmail(event.target.value)} required />
+                </label>
+                <button className="cms-primary-button" disabled={busy}>Update sign-in email</button>
+                <p role="status" className="cms-status-message">{emailMessage}</p>
+              </form>
+            </section>
           )}
         </section>
-      )}
-
-      {activePanel === "submissions" && hasPermission(session, "submissions") && (
-        <SubmissionManager />
-      )}
-      {activePanel === "admins" && hasPermission(session, "admins") && (
-        <RoleManager session={session} />
-      )}
+      </div>
     </main>
+  );
+}
+
+function PanelButton({
+  active,
+  icon,
+  children,
+  onClick,
+}: {
+  active: boolean;
+  icon: ReactNode;
+  children: ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button className={active ? "cms-nav-link active" : "cms-nav-link"} onClick={onClick} aria-current={active ? "page" : undefined}>
+      {icon}<span>{children}</span>
+    </button>
+  );
+}
+
+function parseDraft<T>(draft: string, fallback: T): T {
+  try {
+    const parsed: unknown = JSON.parse(draft);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return fallback;
+    const record = parsed as Record<string, unknown>;
+    for (const [key, expected] of Object.entries(fallback as Record<string, unknown>)) {
+      if (!(key in record) || (Array.isArray(expected) && !Array.isArray(record[key]))) {
+        return fallback;
+      }
+    }
+    return record as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function formatDate(value: string) {
+  const normalized = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+function DashboardOverview({
+  content,
+  canViewSubmissions,
+  canManageCatalog,
+  canManageGallery,
+  onOpen,
+}: {
+  content: SiteContent;
+  canViewSubmissions: boolean;
+  canManageCatalog: boolean;
+  canManageGallery: boolean;
+  onOpen: (panel: AdminPanel, section?: CmsSection) => void;
+}) {
+  const [overview, setOverview] = useState<DashboardOverview>();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void api<DashboardOverview>("/api/admin/overview")
+      .then((result) => {
+        if (active) setOverview(result);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Could not load dashboard information.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const totalSubmissions = overview?.submissionCounts
+    ? Object.values(overview.submissionCounts).reduce((total, count) => total + count, 0)
+    : "—";
+
+  return (
+    <div className="cms-dashboard">
+      <section className="cms-stat-grid" aria-label="Website summary">
+        <StatCard icon={<Package size={19} />} label="Products" value={content.catalog.products.length} caption="In your collection" />
+        <StatCard icon={<Images size={19} />} label="Gallery pieces" value={content.gallery.items.length} caption="Published images" />
+        <StatCard icon={<Inbox size={19} />} label="Submissions" value={canViewSubmissions ? totalSubmissions : "—"} caption={canViewSubmissions ? "Across all forms" : "No access"} />
+        <StatCard icon={<LayoutDashboard size={19} />} label="Navigation links" value={content.navigation.length} caption="Public site pages" />
+      </section>
+
+      <div className="cms-dashboard-grid">
+        <section className="cms-card cms-recent-card">
+          <div className="cms-card-heading">
+            <div><p className="cms-eyebrow">CUSTOMER ACTIVITY</p><h2>Recent submissions</h2></div>
+            {canViewSubmissions && <button className="cms-text-button" onClick={() => onOpen("submissions")}>View all <ArrowUpRight size={15} /></button>}
+          </div>
+          {error && <p className="cms-error" role="alert">{error}</p>}
+          {!canViewSubmissions ? (
+            <p className="cms-empty-state">Submission access is not included in your administrator role.</p>
+          ) : overview?.recentSubmissions.length ? (
+            <div className="cms-recent-list">
+              {overview.recentSubmissions.map((submission) => (
+                <article className="cms-recent-row" key={`${submission.type}-${submission.id}`}>
+                  <span className="cms-activity-icon"><Inbox size={16} /></span>
+                  <div className="cms-recent-summary">
+                    <strong>{formLabels[submission.type]}</strong>
+                    <span>{submission.data.name || submission.data.email || submission.data.phone || `Submission #${submission.id}`}</span>
+                  </div>
+                  <time>{formatDate(submission.createdAt)}</time>
+                </article>
+              ))}
+            </div>
+          ) : overview ? (
+            <p className="cms-empty-state">No customer submissions yet. New orders and messages will appear here.</p>
+          ) : !error ? (
+            <p className="cms-empty-state">Loading recent activity…</p>
+          ) : null}
+        </section>
+
+        <section className="cms-card cms-quick-actions">
+          <p className="cms-eyebrow">QUICK ACTIONS</p>
+          <h2>What would you like to update?</h2>
+          {canManageCatalog && (
+            <button className="cms-action-link" onClick={() => onOpen("content", "catalog")}>
+              <span className="cms-action-icon"><Package size={18} /></span>
+              <span><strong>Manage products</strong><small>Update styles, prices, and photos</small></span>
+              <ArrowUpRight size={16} />
+            </button>
+          )}
+          {canManageGallery && (
+            <button className="cms-action-link" onClick={() => onOpen("content", "gallery")}>
+              <span className="cms-action-icon"><Images size={18} /></span>
+              <span><strong>Update the gallery</strong><small>Add or remove atelier work</small></span>
+              <ArrowUpRight size={16} />
+            </button>
+          )}
+          {canViewSubmissions && (
+            <button className="cms-action-link" onClick={() => onOpen("submissions")}>
+              <span className="cms-action-icon"><Inbox size={18} /></span>
+              <span><strong>Review submissions</strong><small>Respond to customer requests</small></span>
+              <ArrowUpRight size={16} />
+            </button>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function StatCard({
+  icon,
+  label,
+  value,
+  caption,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string | number;
+  caption: string;
+}) {
+  return (
+    <article className="cms-card cms-stat-card">
+      <div className="cms-stat-icon">{icon}</div>
+      <p>{label}</p>
+      <strong>{value}</strong>
+      <span>{caption}</span>
+    </article>
+  );
+}
+
+function ProductEditor({
+  catalog,
+  onChange,
+}: {
+  catalog: SiteContent["catalog"];
+  onChange: (value: SiteContent["catalog"]) => void;
+}) {
+  type Product = SiteContent["catalog"]["products"][number];
+  const emptyProduct: Product = { id: "", name: "", desc: "", price: "", img: "" };
+  const [form, setForm] = useState<Product>(emptyProduct);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+
+  function startNew() {
+    setForm(emptyProduct);
+    setEditingId(null);
+    setFormOpen(true);
+  }
+
+  function startEdit(product: Product) {
+    setForm({ ...product });
+    setEditingId(product.id);
+    setFormOpen(true);
+  }
+
+  function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const product = { ...form, id: editingId ?? crypto.randomUUID() };
+    const products = editingId
+      ? catalog.products.map((item) => item.id === editingId ? product : item)
+      : [...catalog.products, product];
+    onChange({ ...catalog, products });
+    setFormOpen(false);
+    setForm(emptyProduct);
+    setEditingId(null);
+  }
+
+  function removeProduct(product: Product) {
+    if (!window.confirm(`Remove "${product.name}" from the public collection?`)) return;
+    onChange({ ...catalog, products: catalog.products.filter((item) => item.id !== product.id) });
+  }
+
+  return (
+    <div className="cms-collection">
+      <div className="cms-collection-toolbar">
+        <p>{catalog.products.length} {catalog.products.length === 1 ? "product" : "products"}</p>
+        <button className="cms-primary-button" onClick={startNew}><Plus size={17} /> Add product</button>
+      </div>
+      {formOpen && (
+        <form className="cms-editor-form" onSubmit={(event) => saveProduct(event)}>
+          <div className="cms-form-title"><h3>{editingId ? "Edit product" : "New product"}</h3><button type="button" className="cms-icon-button light" aria-label="Close product form" onClick={() => setFormOpen(false)}><X size={18} /></button></div>
+          <div className="cms-form-grid">
+            <label className="cms-field-label">Product name<input className="cms-input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} maxLength={120} required /></label>
+            <label className="cms-field-label">Price<input className="cms-input" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} maxLength={80} placeholder="e.g. ₦45,000" required /></label>
+            <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
+            <label className="cms-field-label cms-field-wide">Description<textarea className="cms-input" value={form.desc} onChange={(event) => setForm({ ...form, desc: event.target.value })} maxLength={2000} rows={3} required /></label>
+          </div>
+          <div className="cms-inline-actions"><button className="cms-primary-button">{editingId ? "Save product" : "Add product"}</button><button type="button" className="cms-text-button" onClick={() => setFormOpen(false)}>Cancel</button></div>
+        </form>
+      )}
+      {catalog.products.length ? (
+        <div className="cms-item-grid">
+          {catalog.products.map((product) => (
+            <article className="cms-item-card" key={product.id}>
+              <img src={product.img} alt="" />
+              <div className="cms-item-details">
+                <div className="cms-item-title"><h3>{product.name}</h3><strong>{product.price}</strong></div>
+                <p>{product.desc}</p>
+                <div className="cms-item-actions"><button className="cms-text-button" onClick={() => startEdit(product)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeProduct(product)}><Trash2 size={15} /> Remove</button></div>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : !formOpen && <p className="cms-empty-state">No products yet. Add the first item to your public collection.</p>}
+    </div>
+  );
+}
+
+function GalleryEditor({
+  gallery,
+  onChange,
+}: {
+  gallery: SiteContent["gallery"];
+  onChange: (value: SiteContent["gallery"]) => void;
+}) {
+  type GalleryItem = SiteContent["gallery"]["items"][number];
+  const emptyItem: GalleryItem = { id: "", img: "", caption: "" };
+  const [form, setForm] = useState<GalleryItem>(emptyItem);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+
+  function startNew() {
+    setForm(emptyItem);
+    setEditingId(null);
+    setFormOpen(true);
+  }
+
+  function startEdit(item: GalleryItem) {
+    setForm({ ...item });
+    setEditingId(item.id);
+    setFormOpen(true);
+  }
+
+  function saveItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const item = { ...form, id: editingId ?? crypto.randomUUID() };
+    const items = editingId
+      ? gallery.items.map((entry) => entry.id === editingId ? item : entry)
+      : [...gallery.items, item];
+    onChange({ ...gallery, items });
+    setFormOpen(false);
+    setForm(emptyItem);
+    setEditingId(null);
+  }
+
+  function removeItem(item: GalleryItem) {
+    if (!window.confirm("Remove this image from the public gallery?")) return;
+    onChange({ ...gallery, items: gallery.items.filter((entry) => entry.id !== item.id) });
+  }
+
+  return (
+    <div className="cms-collection">
+      <div className="cms-collection-toolbar">
+        <p>{gallery.items.length} {gallery.items.length === 1 ? "gallery image" : "gallery images"}</p>
+        <button className="cms-primary-button" onClick={startNew}><Plus size={17} /> Add image</button>
+      </div>
+      {formOpen && (
+        <form className="cms-editor-form" onSubmit={(event) => saveItem(event)}>
+          <div className="cms-form-title"><h3>{editingId ? "Edit gallery image" : "New gallery image"}</h3><button type="button" className="cms-icon-button light" aria-label="Close gallery form" onClick={() => setFormOpen(false)}><X size={18} /></button></div>
+          <div className="cms-form-grid">
+            <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
+            <label className="cms-field-label cms-field-wide">Caption<input className="cms-input" value={form.caption} onChange={(event) => setForm({ ...form, caption: event.target.value })} maxLength={200} required /></label>
+          </div>
+          <div className="cms-inline-actions"><button className="cms-primary-button">{editingId ? "Save image" : "Add image"}</button><button type="button" className="cms-text-button" onClick={() => setFormOpen(false)}>Cancel</button></div>
+        </form>
+      )}
+      {gallery.items.length ? (
+        <div className="cms-gallery-grid">
+          {gallery.items.map((item) => (
+            <article className="cms-gallery-card" key={item.id}>
+              <img src={item.img} alt={item.caption} />
+              <div><p>{item.caption}</p><button className="cms-text-button" onClick={() => startEdit(item)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeItem(item)}><Trash2 size={15} /> Remove</button></div>
+            </article>
+          ))}
+        </div>
+      ) : !formOpen && <p className="cms-empty-state">Your gallery is empty. Add an image to showcase your work.</p>}
+    </div>
   );
 }
 
@@ -515,7 +911,7 @@ function MediaManager({
         `/api/admin/media?permission=${permission}`,
         { method: "POST", body: form },
       );
-      onMessage(`Uploaded ${result.url}. Add this URL to the image field in the JSON above.`);
+      onMessage(`Uploaded ${result.url}. Copy this URL into the image field above.`);
       await loadMedia();
     } catch (error) {
       onMessage(error instanceof Error ? error.message : "Could not upload this image.");
@@ -555,30 +951,34 @@ function MediaManager({
   }
 
   return (
-    <section className="space-y-3 border-t pt-4">
-      <h2>Upload an image to D1</h2>
+    <section className="cms-media-manager">
+      <h3>Image library</h3>
       <p>JPEG, PNG, or WebP; maximum 1 MB. Images are stored in D1 on the free plan.</p>
-      <input
-        aria-label="Upload an image"
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        onChange={(event) => void upload(event)}
-        disabled={busy}
-      />
+      <label className="cms-secondary-button">
+        {busy ? "Uploading…" : "Upload image"}
+        <input
+          aria-label="Upload an image"
+          className="sr-only"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(event) => void upload(event)}
+          disabled={busy}
+        />
+      </label>
       {media.length > 0 && (
-        <ul className="space-y-2">
+        <ul className="cms-media-list">
           {media.map((item) => (
-            <li key={item.key} className="flex flex-wrap items-center gap-3">
-              <img src={item.url} alt="" className="h-16 w-16 object-cover" />
+            <li key={item.key} className="cms-media-item">
+              <img src={item.url} alt="" />
               <code>{item.url}</code>
               <button
-                className="underline"
+                className="cms-text-button"
                 onClick={() => void copyUrl(item.url)}
               >
-                Copy URL
+                Copy URL for image field
               </button>
               <button
-                className="underline"
+                className="cms-text-button danger"
                 onClick={() => void deleteImage(item)}
                 disabled={busy}
               >
@@ -593,24 +993,61 @@ function MediaManager({
 }
 
 function SubmissionManager() {
-  const [type, setType] = useState("orders");
+  const [type, setType] = useState<FormKey>("orders");
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [search, setSearch] = useState("");
 
-  const loadSubmissions = useCallback(async () => {
-    const result = await api<{ submissions: Submission[] }>(
-      `/api/admin/submissions?type=${type}`,
+  const fetchPage = useCallback(async (pageOffset: number) => {
+    return api<{ submissions: Submission[] }>(
+      `/api/admin/submissions?type=${type}&limit=51&offset=${pageOffset}`,
     );
-    setSubmissions(result.submissions);
   }, [type]);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setSubmissions([]);
+    setOffset(0);
+    setHasMore(false);
     setMessage("");
-    void loadSubmissions().catch((error: unknown) => {
-      setMessage(error instanceof Error ? error.message : "Could not load submissions.");
-    });
-  }, [loadSubmissions]);
+    void fetchPage(0)
+      .then((result) => {
+        if (!active) return;
+        setSubmissions(result.submissions.slice(0, 50));
+        setOffset(Math.min(result.submissions.length, 50));
+        setHasMore(result.submissions.length > 50);
+      })
+      .catch((error: unknown) => {
+        if (active) setMessage(error instanceof Error ? error.message : "Could not load submissions.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchPage]);
+
+  async function loadMore() {
+    setLoading(true);
+    setMessage("");
+    try {
+      const result = await fetchPage(offset);
+      const page = result.submissions.slice(0, 50);
+      setSubmissions((current) => [...current, ...page]);
+      setOffset((current) => current + page.length);
+      setHasMore(result.submissions.length > 50);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load more submissions.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function removeSubmission(id: number) {
     if (!window.confirm("Delete this submission permanently?")) return;
@@ -618,7 +1055,7 @@ function SubmissionManager() {
     setMessage("");
     try {
       await api(`/api/admin/submissions?type=${type}&id=${id}`, { method: "DELETE" });
-      await loadSubmissions();
+      setSubmissions((current) => current.filter((submission) => submission.id !== id));
       setMessage("Submission deleted.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not delete this submission.");
@@ -627,42 +1064,65 @@ function SubmissionManager() {
     }
   }
 
+  const filteredSubmissions = submissions.filter((submission) =>
+    JSON.stringify(submission.data).toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
   return (
-    <section className="space-y-4">
-      <h2>Form submissions</h2>
-      <label className="block max-w-xs">
-        Form
-        <select className="field" value={type} onChange={(event) => setType(event.target.value)}>
-          <option value="orders">Orders</option>
-          <option value="feedback">Feedback</option>
-          <option value="registrations">Registrations</option>
-          <option value="newsletter">Newsletter</option>
-        </select>
-      </label>
-      <p role="status">{message}</p>
-      {submissions.map((submission) => (
-        <article key={submission.id} className="space-y-2 border p-4">
-          <div className="flex flex-wrap justify-between gap-2">
-            <strong>{submission.createdAt}</strong>
-            <button
-              className="underline"
-              onClick={() => void removeSubmission(submission.id)}
-              disabled={busy}
-            >
-              Delete
-            </button>
-          </div>
-          <dl className="grid gap-2 sm:grid-cols-2">
-            {Object.entries(submission.data).map(([key, value]) => (
-              <div key={key}>
-                <dt className="font-bold">{key}</dt>
-                <dd className="break-words">{value}</dd>
+    <section className="cms-card cms-submissions-panel">
+      <div className="cms-card-heading">
+        <div><p className="cms-eyebrow">CUSTOMER MESSAGES</p><h2>Form submissions</h2></div>
+        <span className="cms-result-count">{submissions.length}{hasMore ? "+" : ""} loaded</span>
+      </div>
+      <div className="cms-submission-toolbar">
+        <label className="cms-field-label">
+          Form type
+          <select className="cms-input" value={type} onChange={(event) => setType(event.target.value as FormKey)} disabled={loading || busy}>
+            {Object.entries(formLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="cms-search-field">
+          <Search size={17} />
+          <input aria-label="Search submissions" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, email, message…" />
+        </label>
+      </div>
+      <p role="status" className={message ? "cms-status-message" : "sr-only"}>{message}</p>
+      {loading && !submissions.length ? (
+        <p className="cms-empty-state">Loading submissions…</p>
+      ) : filteredSubmissions.length ? (
+        <div className="cms-submission-list">
+          {filteredSubmissions.map((submission) => (
+            <article key={submission.id} className="cms-submission-card">
+              <div className="cms-submission-heading">
+                <div>
+                  <span className="cms-submission-type">{formLabels[type]}</span>
+                  <time>{formatDate(submission.createdAt)}</time>
+                </div>
+                <button className="cms-text-button danger" onClick={() => void removeSubmission(submission.id)} disabled={busy || loading}>
+                  <Trash2 size={15} /> Delete
+                </button>
               </div>
-            ))}
-          </dl>
-        </article>
-      ))}
-      {!submissions.length && !message && <p>No submissions found.</p>}
+              <dl className="cms-submission-data">
+                {Object.entries(submission.data).map(([key, value]) => (
+                  <div key={key}>
+                    <dt>{key}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="cms-empty-state">{search ? "No submissions match your search." : "No submissions found for this form."}</p>
+      )}
+      {hasMore && (
+        <div className="cms-load-more">
+          <button className="cms-secondary-button" onClick={() => void loadMore()} disabled={loading}>
+            {loading ? "Loading…" : "Load more submissions"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

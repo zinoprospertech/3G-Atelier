@@ -18,6 +18,7 @@ The admin interface is at `/admin`. It uses individual password accounts and sig
 2. The initial owner account is provisioned in D1 for the confirmed owner email. Sign in at `/admin` with the initial password provided during setup, then change it immediately.
 3. Passwords must be at least 8 characters. Add co-admins from **Admins & roles** and share their initial passwords privately; they can change them after signing in.
 4. Use the CMS to edit content and upload images. Images are stored in the existing D1 database and limited to 1 MiB each. Stay within Cloudflare's free D1 limits; uploads stop if those limits are reached.
+5. The dashboard summarizes products, gallery images, and recent form activity. Products and gallery entries have visual add/edit/remove forms; submissions can be searched and loaded in pages. Other content sections retain an advanced JSON editor.
 
 For local development, set `CMS_DEV_EMAIL` in `.dev.vars`; `npm run dev:full` enables a development-only identity bypass for that local run. Never set `CMS_LOCAL_DEV` in the Cloudflare Pages project. Set both random auth secrets in `.dev.vars` if you also want to test password sign-in.
 
