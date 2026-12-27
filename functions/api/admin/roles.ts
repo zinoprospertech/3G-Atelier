@@ -11,24 +11,78 @@ import {
 import type { CmsPermission } from "../../../src/cms";
 
 type RoleRequest =
-  | { kind: "role"; name?: unknown; permissions?: unknown; id?: unknown }
+  | {
+      kind: "role";
+      name?: unknown;
+      description?: unknown;
+      color?: unknown;
+      permissions?: unknown;
+      id?: unknown;
+    }
   | { kind: "admin"; email?: unknown; roleId?: unknown; password?: unknown }
   | { kind: "admin-role"; email?: unknown; roleId?: unknown };
+type RoleDetailsRequest = Extract<RoleRequest, { kind: "role" }>;
 
 async function readRole(env: CmsEnv, id: string) {
-  return env.DB.prepare("SELECT id, name, permissions FROM cms_roles WHERE id = ?")
+  return env.DB.prepare(
+    "SELECT id, name, description, color, permissions, created_at, updated_at FROM cms_roles WHERE id = ?",
+  )
     .bind(id)
-    .first<{ id: string; name: string; permissions: string }>();
+    .first<{
+      id: string;
+      name: string;
+      description: string;
+      color: string;
+      permissions: string;
+      created_at: string;
+      updated_at: string;
+    }>();
 }
 
-function parseRole(row: { id: string; name: string; permissions: string }): CmsRole {
+function parseRole(row: {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  permissions: string;
+  created_at: string;
+  updated_at: string;
+}): CmsRole {
   const permissions = parsePermissionList(JSON.parse(row.permissions));
   if (!permissions) throw new Error(`CMS role ${row.id} has invalid permissions`);
-  return { id: row.id, name: row.name, permissions };
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    color: row.color,
+    permissions,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 function canGrant(actor: CmsActor, permissions: CmsPermission[]) {
   return actor.isSuperAdmin || permissions.every((permission) => actor.permissions.includes(permission));
+}
+
+const roleColors = new Set(["plum", "terracotta", "sage", "sand", "slate", "blue"]);
+
+function readRoleDetails(body: RoleDetailsRequest) {
+  if (typeof body.name !== "string") return undefined;
+  const name = body.name.trim();
+  const description = typeof body.description === "string" ? body.description.trim() : "";
+  const color = typeof body.color === "string" ? body.color : "plum";
+  const permissions = parsePermissionList(body.permissions);
+  if (
+    !name ||
+    name.length > 60 ||
+    description.length > 280 ||
+    !roleColors.has(color) ||
+    !permissions
+  ) {
+    return undefined;
+  }
+  return { name, description, color, permissions };
 }
 
 async function saveAdmin(
@@ -163,16 +217,32 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
   if (result.response || !result.actor) return result.response!;
   try {
     const [roleResult, adminResult] = await Promise.all([
-      env.DB.prepare("SELECT id, name, permissions FROM cms_roles ORDER BY name").all<{
+      env.DB.prepare(
+        "SELECT id, name, description, color, permissions, created_at, updated_at FROM cms_roles ORDER BY name",
+      ).all<{
         id: string;
         name: string;
+        description: string;
+        color: string;
         permissions: string;
+        created_at: string;
+        updated_at: string;
       }>(),
       env.DB.prepare(
-        `SELECT admins.email, admins.role_id, admins.is_superadmin, roles.name AS role_name
+        `SELECT admins.email, admins.role_id, admins.is_superadmin, admins.display_name,
+                admins.job_title, admins.bio, admins.avatar_url, roles.name AS role_name
          FROM cms_admins AS admins JOIN cms_roles AS roles ON roles.id = admins.role_id
          ORDER BY admins.email`,
-      ).all<{ email: string; role_id: string; is_superadmin: number; role_name: string }>(),
+      ).all<{
+        email: string;
+        role_id: string;
+        is_superadmin: number;
+        display_name: string;
+        job_title: string;
+        bio: string;
+        avatar_url: string;
+        role_name: string;
+      }>(),
     ]);
     const roles = roleResult.results.map(parseRole);
     const admins = adminResult.results.map((row) => ({
@@ -180,6 +250,10 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
       roleId: row.role_id,
       roleName: row.role_name,
       isSuperAdmin: row.is_superadmin === 1,
+      displayName: row.display_name,
+      jobTitle: row.job_title,
+      bio: row.bio,
+      avatarUrl: row.avatar_url,
     }));
     return jsonResponse({ roles, admins });
   } catch (error) {
@@ -204,25 +278,26 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
   if (body.kind === "admin-role") {
     return jsonResponse({ message: "Use PUT to change an administrator's role." }, 405);
   }
-  if (body.kind !== "role" || typeof body.name !== "string") {
+  if (body.kind !== "role") {
     return jsonResponse({ message: "Choose a role or administrator action." }, 400);
   }
-  const name = body.name.trim();
-  const permissions = parsePermissionList(body.permissions);
-  if (!name || name.length > 60 || !permissions) {
-    return jsonResponse({ message: "Enter a role name and valid permissions." }, 400);
+  const details = readRoleDetails(body);
+  if (!details) {
+    return jsonResponse({ message: "Enter a role name, description, color, and valid capabilities." }, 400);
   }
-  if (!canGrant(result.actor, permissions)) {
+  if (!canGrant(result.actor, details.permissions)) {
     return jsonResponse({ message: "You cannot grant permissions you do not have." }, 403);
   }
 
   const id = `role-${crypto.randomUUID()}`;
   try {
-    await env.DB.prepare("INSERT INTO cms_roles (id, name, permissions) VALUES (?, ?, ?)")
-      .bind(id, name, JSON.stringify(permissions))
+    await env.DB.prepare(
+      "INSERT INTO cms_roles (id, name, description, color, permissions, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+    )
+      .bind(id, details.name, details.description, details.color, JSON.stringify(details.permissions))
       .run();
     await writeAudit(env, result.actor, "role.create", id);
-    return jsonResponse({ role: { id, name, permissions } }, 201);
+    return jsonResponse({ role: { id, ...details } }, 201);
   } catch (error) {
     console.error("Could not create CMS role.", error);
     return jsonResponse({ message: "Could not create this role. Role names must be unique." }, 500);
@@ -246,18 +321,15 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
   }
   if (
     body.kind !== "role" ||
-    typeof body.id !== "string" ||
-    body.id === "superadmin" ||
-    typeof body.name !== "string"
+    typeof body.id !== "string"
   ) {
     return jsonResponse({ message: "Choose an editable role." }, 400);
   }
-  const name = body.name.trim();
-  const permissions = parsePermissionList(body.permissions);
-  if (!name || name.length > 60 || !permissions) {
-    return jsonResponse({ message: "Enter a role name and valid permissions." }, 400);
+  const details = readRoleDetails(body);
+  if (!details) {
+    return jsonResponse({ message: "Enter a role name, description, color, and valid capabilities." }, 400);
   }
-  if (!canGrant(result.actor, permissions)) {
+  if (!canGrant(result.actor, details.permissions)) {
     return jsonResponse({ message: "You cannot grant permissions you do not have." }, 403);
   }
 
@@ -267,14 +339,28 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
     if (!canGrant(result.actor, parseRole(currentRole).permissions)) {
       return jsonResponse({ message: "You cannot manage a role with permissions you do not have." }, 403);
     }
+    if (
+      currentRole.id === "superadmin" &&
+      (details.name !== currentRole.name ||
+        JSON.stringify([...details.permissions].sort()) !==
+          JSON.stringify([...parseRole(currentRole).permissions].sort()))
+    ) {
+      return jsonResponse({ message: "The system role name and capabilities are protected." }, 403);
+    }
     const update = await env.DB.prepare(
-      "UPDATE cms_roles SET name = ?, permissions = ? WHERE id = ?",
+      "UPDATE cms_roles SET name = ?, description = ?, color = ?, permissions = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     )
-      .bind(name, JSON.stringify(permissions), body.id)
+      .bind(
+        details.name,
+        details.description,
+        details.color,
+        JSON.stringify(details.permissions),
+        body.id,
+      )
       .run();
     if (update.meta.changes === 0) return jsonResponse({ message: "Role not found." }, 404);
     await writeAudit(env, result.actor, "role.update", body.id);
-    return jsonResponse({ message: "Role updated." });
+    return jsonResponse({ role: { id: body.id, ...details }, message: "Role updated." });
   } catch (error) {
     console.error(`Could not update CMS role ${body.id}.`, error);
     return jsonResponse({ message: "Could not update this role. Role names must be unique." }, 500);

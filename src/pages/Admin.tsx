@@ -11,6 +11,7 @@ import {
 import {
   ArrowUpRight,
   Activity,
+  ClipboardList,
   ExternalLink,
   Images,
   Inbox,
@@ -27,12 +28,13 @@ import {
 } from "lucide-react";
 import {
   FormsEditor,
-  NavigationEditor,
+  PageManagementEditor,
   PagesEditor,
   SeoEditor,
   SocialLinksEditor,
   VideosEditor,
 } from "../components/admin/ContentSectionEditors";
+import TeamWorkspace from "../components/admin/TeamWorkspace";
 import RichText from "../components/RichText";
 import {
   cmsPermissions,
@@ -43,6 +45,8 @@ import {
   type CmsSession,
   type FormKey,
   type SiteContent,
+  type SitePageSetting,
+  navigationFromPageSettings,
 } from "../cms";
 import { useContent } from "../data/content-context";
 import { defaultContent } from "../data/default-content";
@@ -61,7 +65,7 @@ type DashboardOverview = {
   recentSubmissions: OverviewSubmission[];
 };
 type MediaItem = { key: string; url: string; size: number; uploadedAt: string };
-type AdminPanel = "overview" | "content" | "submissions" | "reviews" | "admins" | "account";
+type AdminPanel = "overview" | "content" | "submissions" | "reviews" | "admins" | "workspace" | "account";
 type AdminActivity = { actor: string; action: string; target: string; createdAt: string };
 type ModeratedReview = {
   id: number;
@@ -83,8 +87,8 @@ const formLabels: Record<FormKey, string> = {
 const sections: Array<{ id: CmsSection; label: string; permission: CmsPermission }> = [
   { id: "site", label: "Business details", permission: "site_info" },
   { id: "socialLinks", label: "Contact and social links", permission: "site_info" },
-  { id: "navigation", label: "Navigation", permission: "pages_navigation" },
-  { id: "pages", label: "Pages", permission: "pages_navigation" },
+  { id: "pageSettings", label: "Site pages", permission: "pages_navigation" },
+  { id: "pages", label: "Page content", permission: "pages_navigation" },
   { id: "catalog", label: "Products and prices", permission: "catalog" },
   { id: "gallery", label: "Gallery", permission: "gallery" },
   { id: "videos", label: "Video gallery", permission: "gallery" },
@@ -322,20 +326,14 @@ export default function Admin() {
     setMessage("");
     try {
       const value: unknown = JSON.parse(draft);
-      if (activeSection === "navigation" && Array.isArray(value)) {
-        const navigation = value as SiteContent["navigation"];
-        if (navigation.some((item) => !item.path.startsWith("/") || !item.label.trim())) {
-          throw new Error("Every navigation item needs a label and a page path beginning with /.");
-        }
-        if (new Set(navigation.map((item) => item.path)).size !== navigation.length) {
-          throw new Error("Each navigation item must use a unique page path.");
-        }
-      }
       await api("/api/admin/content", {
         method: "PUT",
         body: JSON.stringify({ section: activeSection, value }),
       });
       const updated = { ...content, [activeSection]: value } as SiteContent;
+      if (activeSection === "pageSettings") {
+        updated.navigation = navigationFromPageSettings(value as SitePageSetting[]);
+      }
       setLocalContent(updated);
       setContent(updated);
       setMessage("Changes saved.");
@@ -386,6 +384,7 @@ export default function Admin() {
     submissions: { title: "Submissions", description: "Review customer requests and messages." },
     reviews: { title: "Customer reviews", description: "Approve the reviews that appear publicly." },
     admins: { title: "Team access", description: "Manage administrators and their permissions." },
+    workspace: { title: "Team workspace", description: "Coordinate work, ownership, and decisions together." },
     account: { title: "Account settings", description: "Keep your CMS sign-in details secure." },
   };
   const canViewSubmissions = hasPermission(session, "submissions");
@@ -425,14 +424,24 @@ export default function Admin() {
                 Team access
               </PanelButton>
             )}
+            {hasPermission(session, "team_workspace") && (
+              <PanelButton active={activePanel === "workspace"} onClick={() => setActivePanel("workspace")} icon={<ClipboardList size={18} />}>
+                Team workspace
+              </PanelButton>
+            )}
           </nav>
           <div className="cms-sidebar-spacer" />
           <a className="cms-public-link" href="/" target="_blank" rel="noreferrer">
             <span>View public website</span><ExternalLink size={16} />
           </a>
           <div className="cms-user-card">
-            <span className="cms-avatar">{session.email.slice(0, 1).toUpperCase()}</span>
-            <span className="cms-user-details"><strong>{session.email}</strong><small>{session.isSuperAdmin ? "Super admin" : "Administrator"}</small></span>
+            {session.avatarUrl
+              ? <img className="cms-avatar" src={session.avatarUrl} alt="" />
+              : <span className="cms-avatar">{(session.displayName || session.email).slice(0, 1).toUpperCase()}</span>}
+            <span className="cms-user-details">
+              <strong>{session.displayName || session.email}</strong>
+              <small>{session.jobTitle || (session.isSuperAdmin ? "Super admin" : "Administrator")}</small>
+            </span>
             <button className="cms-icon-button" aria-label="Account settings" title="Account settings" onClick={() => setActivePanel("account")}>
               <Settings size={17} />
             </button>
@@ -482,8 +491,8 @@ export default function Admin() {
                 <div>
                   <h2>{sections.find(({ id }) => id === activeSection)?.label}</h2>
                   <p>
-                    {activeSection === "navigation"
-                      ? "Arrange menu links with simple page paths and labels."
+                    {activeSection === "pageSettings"
+                      ? "Manage every route available on the public website, including which pages are published and shown in the menu."
                       : activeSection === "socialLinks"
                         ? "Add public social profiles and extra contact channels."
                       : activeSection === "pages"
@@ -542,9 +551,9 @@ export default function Admin() {
                   videos={parseDraft<SiteContent["videos"]>(draft, content.videos)}
                   onChange={updateSectionDraft}
                 />
-              ) : activeSection === "navigation" ? (
-                <NavigationEditor
-                  navigation={parseDraft<SiteContent["navigation"]>(draft, content.navigation)}
+              ) : activeSection === "pageSettings" ? (
+                <PageManagementEditor
+                  pages={parseDraft<SitePageSetting[]>(draft, content.pageSettings)}
                   onChange={updateSectionDraft}
                 />
               ) : activeSection === "pages" ? (
@@ -565,7 +574,7 @@ export default function Admin() {
               )}
               <div className="cms-save-row">
                 <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy || draftSection !== activeSection}>
-                  {busy ? "Saving…" : activeSection === "catalog" ? "Save products" : activeSection === "gallery" ? "Save gallery" : "Save changes"}
+                  {busy ? "Saving…" : activeSection === "pageSettings" ? "Publish page settings" : activeSection === "catalog" ? "Save products" : activeSection === "gallery" ? "Save gallery" : "Save changes"}
                 </button>
                 <span role="status">{message}</span>
               </div>
@@ -578,8 +587,13 @@ export default function Admin() {
           {activePanel === "submissions" && canViewSubmissions && <SubmissionManager canDelete={canDeleteSubmissions} />}
           {activePanel === "reviews" && canModerateReviews && <ReviewManager />}
           {activePanel === "admins" && hasPermission(session, "admins") && <RoleManager session={session} />}
+          {activePanel === "workspace" && hasPermission(session, "team_workspace") && <TeamWorkspace />}
           {activePanel === "account" && (
             <section className="cms-account-grid">
+              <AdminProfileForm
+                session={session}
+                onSaved={(profile) => setSession({ ...session, ...profile })}
+              />
               <form className="cms-card cms-account-form" onSubmit={(event) => void changePassword(event)}>
                 <div><h2>Change password</h2><p>Use at least 8 characters and keep it private.</p></div>
                 <label className="cms-field-label">
@@ -793,7 +807,7 @@ function ProductEditor({
   onChange: (value: SiteContent["catalog"]) => void;
 }) {
   type Product = SiteContent["catalog"]["products"][number];
-  const emptyProduct: Product = { id: "", name: "", desc: "", price: "", img: "" };
+  const emptyProduct: Product = { id: "", name: "", desc: "", price: "", img: "", published: true };
   const [form, setForm] = useState<Product>(emptyProduct);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -827,6 +841,15 @@ function ProductEditor({
     onChange({ ...catalog, products: catalog.products.filter((item) => item.id !== product.id) });
   }
 
+  function togglePublished(product: Product) {
+    onChange({
+      ...catalog,
+      products: catalog.products.map((item) =>
+        item.id === product.id ? { ...item, published: !item.published } : item,
+      ),
+    });
+  }
+
   return (
     <div className="cms-collection">
       <div className="cms-collection-toolbar">
@@ -840,6 +863,7 @@ function ProductEditor({
             <label className="cms-field-label">Product name<input className="cms-input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} maxLength={120} required /></label>
             <label className="cms-field-label">Price<input className="cms-input" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} maxLength={80} placeholder="e.g. ₦45,000" required /></label>
             <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
+            <label className="cms-checkbox-label cms-field-wide"><input type="checkbox" checked={form.published} onChange={(event) => setForm({ ...form, published: event.target.checked })} />Publish on the website</label>
             <div className="cms-field-label cms-field-wide cms-rich-field">
               <span>Description</span>
               <Suspense fallback={<div className="cms-rich-text-editor">Loading rich-text editor…</div>}>
@@ -857,8 +881,9 @@ function ProductEditor({
               <img src={product.img} alt="" />
               <div className="cms-item-details">
                 <div className="cms-item-title"><h3>{product.name}</h3><strong>{product.price}</strong></div>
+                <span className={product.published ? "cms-status-pill published" : "cms-status-pill draft"}>{product.published ? "Published" : "Draft"}</span>
                 <RichText value={product.desc} className="cms-item-rich-description" />
-                <div className="cms-item-actions"><button className="cms-text-button" onClick={() => startEdit(product)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeProduct(product)}><Trash2 size={15} /> Remove</button></div>
+                <div className="cms-item-actions"><button className="cms-text-button" onClick={() => togglePublished(product)}>{product.published ? "Unpublish" : "Publish"}</button><button className="cms-text-button" onClick={() => startEdit(product)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeProduct(product)}><Trash2 size={15} /> Remove</button></div>
               </div>
             </article>
           ))}
@@ -876,7 +901,7 @@ function GalleryEditor({
   onChange: (value: SiteContent["gallery"]) => void;
 }) {
   type GalleryItem = SiteContent["gallery"]["items"][number];
-  const emptyItem: GalleryItem = { id: "", img: "", caption: "" };
+  const emptyItem: GalleryItem = { id: "", img: "", caption: "", published: true };
   const [form, setForm] = useState<GalleryItem>(emptyItem);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -910,6 +935,15 @@ function GalleryEditor({
     onChange({ ...gallery, items: gallery.items.filter((entry) => entry.id !== item.id) });
   }
 
+  function togglePublished(item: GalleryItem) {
+    onChange({
+      ...gallery,
+      items: gallery.items.map((entry) =>
+        entry.id === item.id ? { ...entry, published: !entry.published } : entry,
+      ),
+    });
+  }
+
   return (
     <div className="cms-collection">
       <div className="cms-collection-toolbar">
@@ -922,6 +956,7 @@ function GalleryEditor({
           <div className="cms-form-grid">
             <label className="cms-field-label cms-field-wide">Image URL<input className="cms-input" value={form.img} onChange={(event) => setForm({ ...form, img: event.target.value })} maxLength={2000} placeholder="/images/design.jpg or https://…" required /><small>Upload an image below and paste its URL here.</small></label>
             <label className="cms-field-label cms-field-wide">Caption<input className="cms-input" value={form.caption} onChange={(event) => setForm({ ...form, caption: event.target.value })} maxLength={200} required /></label>
+            <label className="cms-checkbox-label cms-field-wide"><input type="checkbox" checked={form.published} onChange={(event) => setForm({ ...form, published: event.target.checked })} />Publish on the website</label>
           </div>
           <div className="cms-inline-actions"><button className="cms-primary-button">{editingId ? "Save image" : "Add image"}</button><button type="button" className="cms-text-button" onClick={() => setFormOpen(false)}>Cancel</button></div>
         </form>
@@ -931,7 +966,7 @@ function GalleryEditor({
           {gallery.items.map((item) => (
             <article className="cms-gallery-card" key={item.id}>
               <img src={item.img} alt={item.caption} />
-              <div><p>{item.caption}</p><button className="cms-text-button" onClick={() => startEdit(item)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeItem(item)}><Trash2 size={15} /> Remove</button></div>
+              <div><p>{item.caption}</p><span className={item.published ? "cms-status-pill published" : "cms-status-pill draft"}>{item.published ? "Published" : "Draft"}</span><button className="cms-text-button" onClick={() => togglePublished(item)}>{item.published ? "Unpublish" : "Publish"}</button><button className="cms-text-button" onClick={() => startEdit(item)}><Pencil size={15} /> Edit</button><button className="cms-text-button danger" onClick={() => removeItem(item)}><Trash2 size={15} /> Remove</button></div>
             </article>
           ))}
         </div>
@@ -1311,6 +1346,93 @@ function ReviewManager() {
   );
 }
 
+type AdminProfile = {
+  displayName: string;
+  jobTitle: string;
+  bio: string;
+  avatarUrl: string;
+};
+
+function AdminProfileForm({
+  session,
+  onSaved,
+}: {
+  session: CmsSession;
+  onSaved: (profile: Pick<CmsSession, "displayName" | "jobTitle" | "avatarUrl">) => void;
+}) {
+  const [profile, setProfile] = useState<AdminProfile>({
+    displayName: session.displayName ?? "",
+    jobTitle: session.jobTitle ?? "",
+    bio: "",
+    avatarUrl: session.avatarUrl ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Loading your profile…");
+
+  useEffect(() => {
+    let active = true;
+    void api<{ profile: AdminProfile }>("/api/admin/profile")
+      .then(({ profile: saved }) => {
+        if (!active) return;
+        setProfile(saved);
+        setMessage("");
+      })
+      .catch((error: unknown) => {
+        if (active) setMessage(error instanceof Error ? error.message : "Could not load your profile.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await api<{ profile: AdminProfile }>("/api/admin/profile", {
+        method: "PUT",
+        body: JSON.stringify(profile),
+      });
+      setProfile(result.profile);
+      onSaved({
+        displayName: result.profile.displayName,
+        jobTitle: result.profile.jobTitle,
+        avatarUrl: result.profile.avatarUrl,
+      });
+      setMessage("Profile saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save your profile.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="cms-card cms-account-form" onSubmit={(event) => void save(event)}>
+      <div><h2>Your team profile</h2><p>Help teammates identify you and understand your responsibilities.</p></div>
+      <label className="cms-field-label">
+        Display name
+        <input className="cms-input" value={profile.displayName} onChange={(event) => setProfile({ ...profile, displayName: event.target.value })} maxLength={80} />
+      </label>
+      <label className="cms-field-label">
+        Job title or team
+        <input className="cms-input" value={profile.jobTitle} onChange={(event) => setProfile({ ...profile, jobTitle: event.target.value })} maxLength={80} />
+      </label>
+      <label className="cms-field-label">
+        Short bio
+        <textarea className="cms-input" value={profile.bio} onChange={(event) => setProfile({ ...profile, bio: event.target.value })} maxLength={500} rows={3} />
+      </label>
+      <label className="cms-field-label">
+        Profile image URL
+        <input className="cms-input" value={profile.avatarUrl} onChange={(event) => setProfile({ ...profile, avatarUrl: event.target.value })} maxLength={2000} placeholder="https://… or /images/…" />
+      </label>
+      <button className="cms-primary-button" disabled={busy}>{busy ? "Saving…" : "Save profile"}</button>
+      <p role="status" className="cms-status-message">{message}</p>
+    </form>
+  );
+}
+
 function RoleManager({ session }: { session: CmsSession }) {
   const [roles, setRoles] = useState<CmsRole[]>([]);
   const [admins, setAdmins] = useState<CmsAdmin[]>([]);
@@ -1321,6 +1443,8 @@ function RoleManager({ session }: { session: CmsSession }) {
   const [adminPassword, setAdminPassword] = useState("");
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [roleName, setRoleName] = useState("");
+  const [roleDescription, setRoleDescription] = useState("");
+  const [roleColor, setRoleColor] = useState("plum");
   const [rolePermissions, setRolePermissions] = useState<CmsPermission[]>([]);
   const [editingRoleId, setEditingRoleId] = useState<string>();
   const [message, setMessage] = useState("");
@@ -1382,10 +1506,14 @@ function RoleManager({ session }: { session: CmsSession }) {
           kind: "role",
           id: editingRoleId,
           name: roleName,
+          description: roleDescription,
+          color: roleColor,
           permissions: rolePermissions,
         }),
       });
       setRoleName("");
+      setRoleDescription("");
+      setRoleColor("plum");
       setRolePermissions([]);
       setEditingRoleId(undefined);
       await loadRoles();
@@ -1460,6 +1588,8 @@ function RoleManager({ session }: { session: CmsSession }) {
   function editRole(role: CmsRole) {
     setEditingRoleId(role.id);
     setRoleName(role.name);
+    setRoleDescription(role.description);
+    setRoleColor(role.color);
     setRolePermissions(role.permissions);
   }
 
@@ -1488,11 +1618,11 @@ function RoleManager({ session }: { session: CmsSession }) {
     <section className="space-y-6">
       <h2>Admins and delegated roles</h2>
       <p>
-        Administrators can only assign or manage roles whose permissions fit within their own access.
-        Viewing and deleting submissions are separate permissions. Role changes take effect immediately.
+        Build role profiles, assign capabilities, and coordinate access. Changes apply immediately;
+        system administrators retain their protected full-access capabilities.
       </p>
       <form className="space-y-3 border p-4" onSubmit={(event) => void saveRole(event)}>
-        <h3>{editingRoleId ? "Edit role" : "Create role"}</h3>
+        <h3>{editingRoleId === "superadmin" ? "Edit system role profile" : editingRoleId ? "Edit role profile" : "Create role profile"}</h3>
         {editingRoleId && (admins.filter((admin) => admin.roleId === editingRoleId).length > 0) && (
           <p>Changes apply immediately to {admins.filter((admin) => admin.roleId === editingRoleId).length} assigned administrator(s).</p>
         )}
@@ -1502,24 +1632,45 @@ function RoleManager({ session }: { session: CmsSession }) {
             className="field"
             value={roleName}
             onChange={(event) => setRoleName(event.target.value)}
+            disabled={editingRoleId === "superadmin"}
             maxLength={60}
             required
           />
         </label>
+        <label className="block max-w-2xl">
+          Role purpose and profile
+          <textarea
+            className="field"
+            value={roleDescription}
+            onChange={(event) => setRoleDescription(event.target.value)}
+            maxLength={280}
+            rows={2}
+            placeholder="Describe this team's responsibilities."
+          />
+        </label>
+        <label className="block max-w-md">
+          Role color
+          <select className="field" value={roleColor} onChange={(event) => setRoleColor(event.target.value)}>
+            {["plum", "terracotta", "sage", "sand", "slate", "blue"].map((color) => (
+              <option key={color} value={color}>{color[0].toUpperCase() + color.slice(1)}</option>
+            ))}
+          </select>
+        </label>
         <fieldset className="grid gap-2 sm:grid-cols-2">
-          <legend>Permissions</legend>
-          {cmsPermissions.map(({ id, label }) => {
-            const allowed = session.isSuperAdmin || session.permissions.includes(id);
+          <legend>Capabilities</legend>
+          {cmsPermissions.map(({ id, label, description }) => {
+            const allowed = (session.isSuperAdmin || session.permissions.includes(id)) &&
+              editingRoleId !== "superadmin";
             const dependencyMissing = id === "delete_submissions" && !rolePermissions.includes("submissions");
             return (
-              <label key={id} className="flex items-center gap-2">
+              <label key={id} className={`cms-capability-option${allowed && !dependencyMissing ? "" : " disabled"}`}>
                 <input
                   type="checkbox"
                   checked={rolePermissions.includes(id)}
                   disabled={!allowed || dependencyMissing}
                   onChange={() => togglePermission(id)}
                 />
-                {label}
+                <span><strong>{label}</strong><small>{description}</small></span>
               </label>
             );
           })}
@@ -1533,6 +1684,8 @@ function RoleManager({ session }: { session: CmsSession }) {
               onClick={() => {
                 setEditingRoleId(undefined);
                 setRoleName("");
+                setRoleDescription("");
+                setRoleColor("plum");
                 setRolePermissions([]);
               }}
             >
@@ -1545,35 +1698,46 @@ function RoleManager({ session }: { session: CmsSession }) {
       <div className="space-y-2">
         <h3>Existing roles</h3>
         {roles.map((role) => (
-          <article key={role.id} className="flex flex-wrap items-center justify-between gap-3 border p-3">
+          <article key={role.id} className={`cms-role-card cms-role-accent-${role.color}`}>
             <div>
-              <strong>{role.name}</strong>
+              <div className="cms-role-card-title">
+                <span className={`cms-role-color-dot cms-role-color-${role.color}`} />
+                <strong>{role.name}</strong>
+                {role.id === "superadmin" && <span className="cms-status-pill published">Protected system role</span>}
+              </div>
+              <p className="cms-role-description">{role.description || "Add a short purpose statement for this role."}</p>
               <p>{admins.filter((admin) => admin.roleId === role.id).length} assigned administrator(s)</p>
-              <p>{role.permissions.map((permission) =>
-                cmsPermissions.find((entry) => entry.id === permission)?.label ?? permission,
-              ).join(", ") || "No permissions"}</p>
+              <div className="cms-capability-list">
+                {role.permissions.map((permission) => (
+                  <span key={permission}>
+                    {cmsPermissions.find((entry) => entry.id === permission)?.label ?? permission}
+                  </span>
+                ))}
+                {!role.permissions.length && <span>No capabilities assigned</span>}
+              </div>
             </div>
-            {role.id !== "superadmin" && (
-              <div className="flex gap-3">
-                <button className="underline" onClick={() => editRole(role)} disabled={!canManageRole(role)}>
-                  Edit
+            <div className="cms-role-actions">
+                <button type="button" className="cms-text-button" onClick={() => editRole(role)} disabled={!canManageRole(role)}>
+                  {role.id === "superadmin" ? "Edit profile" : "Edit role"}
                 </button>
+                {role.id !== "superadmin" && (
                 <button
+                  type="button"
                   className="underline"
                   onClick={() => void deleteEntry("role", role)}
                   disabled={busy || !canManageRole(role) || admins.some((admin) => admin.roleId === role.id)}
                 >
                   Delete
                 </button>
-              </div>
-            )}
+                )}
+            </div>
           </article>
         ))}
       </div>
 
       <form className="space-y-3 border p-4" onSubmit={(event) => void assignAdmin(event)}>
-        <h3>Create or reset administrator access</h3>
-        <p>Using an existing email resets that account's password and can change its role.</p>
+        <h3>Add or reset a team member</h3>
+        <p>Creates login access for the selected role. Resetting an existing account changes its password and role.</p>
         <label className="block max-w-md">
           Email
           <input
@@ -1638,10 +1802,18 @@ function RoleManager({ session }: { session: CmsSession }) {
       <div className="space-y-2">
         <h3>Current administrators</h3>
         {admins.map((admin) => (
-          <article key={admin.email} className="flex flex-wrap items-center justify-between gap-3 border p-3">
-            <div>
-              <strong>{admin.email}</strong>
-              <p>{admin.isSuperAdmin ? "Super admin" : admin.roleName}</p>
+          <article key={admin.email} className="cms-team-admin-card">
+            <div className="cms-team-admin-profile">
+              {admin.avatarUrl
+                ? <img className="cms-avatar" src={admin.avatarUrl} alt="" />
+                : <span className="cms-avatar">{(admin.displayName || admin.email).slice(0, 1).toUpperCase()}</span>}
+              <div>
+                <strong>{admin.displayName || admin.email}</strong>
+                {admin.displayName && <small className="block">{admin.email}</small>}
+                {admin.jobTitle && <small className="block">{admin.jobTitle}</small>}
+                <p>{admin.isSuperAdmin ? "Super admin" : admin.roleName}</p>
+                {admin.bio && <p className="cms-role-description">{admin.bio}</p>}
+              </div>
             </div>
             {!admin.isSuperAdmin && (
               <div className="flex flex-wrap items-center gap-3">

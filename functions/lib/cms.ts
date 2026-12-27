@@ -7,6 +7,10 @@ import {
   type CmsSection,
   type CmsSession,
   type SiteContent,
+  type SitePageSetting,
+  canonicalSitePath,
+  navigationFromPageSettings,
+  sitePageDefaults,
 } from "../../src/cms";
 import { defaultContent } from "../../src/data/default-content";
 
@@ -26,6 +30,7 @@ const contentSections = new Set<CmsSection>([
   "site",
   "socialLinks",
   "navigation",
+  "pageSettings",
   "pages",
   "catalog",
   "gallery",
@@ -50,6 +55,47 @@ export function isCmsSection(value: string): value is CmsSection {
 
 export function sectionPermission(section: CmsSection) {
   return contentPermission[section];
+}
+
+export function normalizeSiteContent(content: SiteContent, hasSavedPageSettings: boolean) {
+  const showPublished = <T extends { published?: boolean }>(items: T[]) =>
+    items.map((item) => ({ ...item, published: item.published !== false }));
+
+  content.socialLinks = showPublished(content.socialLinks);
+  content.pages.home.offers = showPublished(content.pages.home.offers);
+  content.catalog.products = showPublished(content.catalog.products);
+  content.gallery.items = showPublished(content.gallery.items);
+  content.videos = showPublished(content.videos);
+
+  if (hasSavedPageSettings) {
+    content.navigation = navigationFromPageSettings(content.pageSettings);
+    return content;
+  }
+
+  const existingLinks = new Map(
+    content.navigation.map((item, index) => [
+      canonicalSitePath(item.path),
+      { ...item, index },
+    ]),
+  );
+  content.pageSettings = sitePageDefaults
+    .map((page, index) => {
+      const existing = existingLinks.get(page.path);
+      return {
+        ...page,
+        label: existing?.label ?? page.label,
+        showInNavigation: !!existing,
+        order: existing?.index ?? content.navigation.length + index,
+      };
+    })
+    .sort((left, right) => left.order - right.order)
+    .map(({ path, label, published, showInNavigation }) => ({
+      path,
+      label,
+      published,
+      showInNavigation,
+    }));
+  return content;
 }
 
 function decodeBase64Url(value: string) {
@@ -205,10 +251,18 @@ async function readCmsSession(request: Request, env: CmsEnv) {
 
 async function loadAdmin(email: string, env: CmsEnv) {
   const row = await env.DB.prepare(
-    "SELECT email, role_id, is_superadmin FROM cms_admins WHERE email = ?",
+    `SELECT email, role_id, is_superadmin, display_name, job_title, avatar_url
+     FROM cms_admins WHERE email = ?`,
   )
     .bind(email)
-    .first<{ email: string; role_id: string; is_superadmin: number }>();
+    .first<{
+      email: string;
+      role_id: string;
+      is_superadmin: number;
+      display_name: string;
+      job_title: string;
+      avatar_url: string;
+    }>();
 
   if (!row) return undefined;
   const role = await env.DB.prepare("SELECT permissions FROM cms_roles WHERE id = ?")
@@ -233,6 +287,9 @@ async function loadAdmin(email: string, env: CmsEnv) {
     email: row.email,
     isSuperAdmin: row.is_superadmin === 1,
     permissions: row.is_superadmin === 1 ? cmsPermissions.map(({ id }) => id) : permissions,
+    displayName: row.display_name,
+    jobTitle: row.job_title,
+    avatarUrl: row.avatar_url,
   } satisfies CmsActor;
 }
 
@@ -327,11 +384,16 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
       const expectedKeys = Object.keys(template);
       const actualKeys = Object.keys(candidate);
       return (
-        expectedKeys.length === actualKeys.length &&
+        actualKeys.every((key) => expectedKeys.includes(key)) &&
         expectedKeys.every(
-          (key) =>
-            Object.hasOwn(candidate, key) &&
-            matches((template as Record<string, unknown>)[key], (candidate as Record<string, unknown>)[key]),
+          (key) => {
+            if (key === "published" && !Object.hasOwn(candidate, key)) return true;
+            return Object.hasOwn(candidate, key) &&
+              matches(
+                (template as Record<string, unknown>)[key],
+                (candidate as Record<string, unknown>)[key],
+              );
+          },
         )
       );
     }
@@ -343,14 +405,35 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
   if (section === "navigation") {
     const navigation = value as SiteContent["navigation"];
     const paths = navigation.map((item) => item.path);
+    const expectedPaths = new Set<string>(sitePageDefaults.map(({ path }) => path));
     return (
       navigation.every(
         (item) =>
           item.path.startsWith("/") &&
           item.path === item.path.trim() &&
-          item.label.trim().length > 0,
+          item.label.trim().length > 0 &&
+          expectedPaths.has(canonicalSitePath(item.path)),
       ) &&
       new Set(paths).size === paths.length
+    );
+  }
+
+  if (section === "pageSettings") {
+    const pages = value as SitePageSetting[];
+    const expectedPaths = new Set<string>(sitePageDefaults.map(({ path }) => path));
+    return (
+      pages.length === expectedPaths.size &&
+      new Set(pages.map(({ path }) => path)).size === pages.length &&
+      pages.every(
+        (page) =>
+          expectedPaths.has(page.path) &&
+          page.label.trim().length > 0 &&
+          page.label.length <= 80 &&
+          typeof page.published === "boolean" &&
+          typeof page.showInNavigation === "boolean" &&
+          (page.published || !page.showInNavigation) &&
+          (page.path !== "/" || page.published),
+      )
     );
   }
 
@@ -374,7 +457,8 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
       if (
         !link ||
         typeof link !== "object" ||
-        Object.keys(link).length !== 3 ||
+        Object.keys(link).length < 3 ||
+        Object.keys(link).length > 4 ||
         typeof link.id !== "string" ||
         !link.id.trim() ||
         link.id.length > 100 ||
@@ -382,7 +466,8 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
         !link.label.trim() ||
         link.label.length > 80 ||
         typeof link.url !== "string" ||
-        link.url.length > 500
+        link.url.length > 500 ||
+        (link.published !== undefined && typeof link.published !== "boolean")
       ) {
         return false;
       }
@@ -407,7 +492,8 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
       if (
         !video ||
         typeof video !== "object" ||
-        Object.keys(video).length !== 3 ||
+        Object.keys(video).length < 3 ||
+        Object.keys(video).length > 4 ||
         typeof video.id !== "string" ||
         !video.id.trim() ||
         video.id.length > 100 ||
@@ -415,7 +501,8 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
         !video.title.trim() ||
         video.title.length > 120 ||
         typeof video.url !== "string" ||
-        video.url.length > 500
+        video.url.length > 500 ||
+        (video.published !== undefined && typeof video.published !== "boolean")
       ) {
         return false;
       }

@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useContent } from "../data/content-context";
 import { serviceWaLink, waLink } from "../data/site";
+import { isSitePagePublished } from "../cms";
 import Form from "../components/Form";
 import RichText from "../components/RichText";
 
@@ -11,6 +12,7 @@ function Page({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const seoPath = pathname === "/galllery" ? "/gallery" : pathname;
   const seo = content.seo[seoPath] ?? content.seo["/"];
+  const published = isSitePagePublished(content.pageSettings, pathname);
 
   useEffect(() => {
     document.title = seo.title;
@@ -20,6 +22,14 @@ function Page({ children }: { children: ReactNode }) {
     if (image) image.content = seo.image;
   }, [seo.title, seo.description, seo.image]);
 
+  if (!published) {
+    return (
+      <main className="mx-auto max-w-6xl px-5 py-16" role="status">
+        <h1>This page is not currently published.</h1>
+        <Link className="btn mt-5 inline-block" to="/">Return to the atelier</Link>
+      </main>
+    );
+  }
   return <main className="mx-auto max-w-6xl px-5 py-10">{children}</main>;
 }
 
@@ -39,7 +49,7 @@ function Items({ list }: { list: Array<{ title: string; body: string }> }) {
 export function Home() {
   const { content } = useContent();
   const page = content.pages.home;
-  const products = content.catalog.products;
+  const products = content.catalog.products.filter((product) => product.published);
   const [index, setIndex] = useState(0);
   const selected = products.length ? products[index % products.length] : undefined;
 
@@ -80,7 +90,7 @@ export function Home() {
       <h2>{page.whoTitle}</h2>
       <RichText value={page.whoBody} />
       <h2>{page.offersTitle}</h2>
-      <Items list={page.offers} />
+      <Items list={page.offers.filter((offer) => offer.published)} />
       <h2>{page.reasonsTitle}</h2>
       <Items list={page.reasons} />
       <h2>{page.ctaTitle}</h2>
@@ -136,7 +146,7 @@ export function Sewing() {
 
 export function Services() {
   const { content } = useContent();
-  const services = content.pages.home.offers;
+  const services = content.pages.home.offers.filter((service) => service.published);
   return (
     <Page>
       <h1>Services</h1>
@@ -239,7 +249,7 @@ export function Gallery() {
     <Page>
       <h1>{content.pages.gallery.heading}</h1>
       <div className="grid3 mt-6">
-        {content.catalog.products.map((product) => (
+        {content.catalog.products.filter((product) => product.published).map((product) => (
           <article key={product.id}>
             <button className="block w-full" onClick={() => showImage(product.img, product.name)}>
               <img
@@ -271,7 +281,7 @@ export function Gallery() {
       </div>
       <h2>{content.pages.gallery.mediaHeading}</h2>
       <div className="grid3">
-        {content.gallery.items.map((item) => (
+        {content.gallery.items.filter((item) => item.published).map((item) => (
           <figure key={item.id}>
             <button className="block w-full" onClick={() => showImage(item.img, item.caption)}>
               <img
@@ -285,9 +295,9 @@ export function Gallery() {
           </figure>
         ))}
       </div>
-      {content.videos.length > 0 && (
+      {content.videos.some((video) => video.published) && (
         <div className="grid3 mt-6">
-          {content.videos.map((video) => (
+          {content.videos.filter((video) => video.published).map((video) => (
             <figure key={video.id}>
               <iframe
                 className="aspect-video w-full"

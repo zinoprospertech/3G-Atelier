@@ -8,6 +8,7 @@ import {
   Routes,
 } from "react-router-dom";
 import { Menu } from "lucide-react";
+import { canonicalSitePath, isSitePagePublished } from "./cms";
 import { useContent, ContentProvider } from "./data/content-context";
 import { About, Book, Gallery, Home, Privacy, Reviews, Services, Sewing } from "./pages";
 import Form from "./components/Form";
@@ -18,6 +19,11 @@ const Admin = lazy(() => import("./pages/Admin"));
 function PublicSite() {
   const { content } = useContent();
   const [menuOpen, setMenuOpen] = useState(false);
+  const navigation = content.navigation.filter((item) =>
+    isSitePagePublished(content.pageSettings, canonicalSitePath(item.path)),
+  );
+  const socialLinks = content.socialLinks.filter((link) => link.published);
+  const showFittingLink = isSitePagePublished(content.pageSettings, "/contact-page");
 
   return (
     <>
@@ -37,7 +43,7 @@ function PublicSite() {
         <nav
           className={`${menuOpen ? "flex" : "hidden"} w-full flex-col gap-4 md:flex md:w-auto md:flex-row md:items-center`}
         >
-          {content.navigation.map(({ path, label }) => (
+          {navigation.map(({ path, label }) => (
             <NavLink
               key={path}
               to={path}
@@ -47,9 +53,11 @@ function PublicSite() {
               {label}
             </NavLink>
           ))}
-          <Link className="btn" to="/contact-page" onClick={() => setMenuOpen(false)}>
-            {content.pages.home.ctaLabel}
-          </Link>
+          {showFittingLink && (
+            <Link className="btn" to="/contact-page" onClick={() => setMenuOpen(false)}>
+              {content.pages.home.ctaLabel}
+            </Link>
+          )}
         </nav>
       </header>
       <Routes>
@@ -69,10 +77,10 @@ function PublicSite() {
           <h3>Location</h3>
           <a className="underline" href={content.site.map}>{content.site.address} (directions)</a>
         </div>
-        {content.socialLinks.length > 0 && (
+        {socialLinks.length > 0 && (
           <div>
             <h3>Connect with us</h3>
-            {content.socialLinks.map(({ id, label, url }) => {
+            {socialLinks.map(({ id, label, url }) => {
               const external = url.startsWith("https://");
               return (
                 <a
@@ -97,10 +105,12 @@ function PublicSite() {
           <a href={`tel:${content.site.phone}`}>{content.site.phone}</a>
         </div>
         <div>
-          {content.navigation.map(({ path, label }) => (
+          {navigation.map(({ path, label }) => (
             <Link key={path} className="block" to={path}>{label}</Link>
           ))}
-          <Link className="block" to="/privacy">{content.pages.privacy.title}</Link>
+          {isSitePagePublished(content.pageSettings, "/privacy") && (
+            <Link className="block" to="/privacy">{content.pages.privacy.title}</Link>
+          )}
         </div>
         <Form type="newsletter" />
       </footer>

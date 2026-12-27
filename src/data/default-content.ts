@@ -1,4 +1,4 @@
-import { cmsPermissions, type FormKey, type SiteContent } from "../cms";
+import { cmsPermissions, sitePageDefaults, type FormKey, type SiteContent } from "../cms";
 import { forms } from "../schema";
 import { media, products, site } from "./site";
 
@@ -16,6 +16,7 @@ export const defaultContent: SiteContent = {
     ...site,
   },
   socialLinks: [],
+  pageSettings: sitePageDefaults.map((page) => ({ ...page })),
   navigation: [
     { path: "/", label: "Atelier" },
     { path: "/about", label: "Behind the Seams" },
@@ -41,18 +42,22 @@ export const defaultContent: SiteContent = {
         {
           title: "Bespoke Tailoring",
           body: "Custom-made garments designed strictly to your measurements and personal aesthetic.",
+          published: true,
         },
         {
           title: "Haute Couture & Evening Wear",
           body: "Show-stopping gowns and statement pieces crafted for your most memorable occasions.",
+          published: true,
         },
         {
           title: "Ready-to-Wear Luxury",
           body: "Effortlessly chic collections designed for everyday elegance.",
+          published: true,
         },
         {
           title: "Style Consultation",
           body: "Personalized guidance from expert stylists to curate your dream wardrobe.",
+          published: true,
         },
       ],
       reasonsTitle: "Why Choose 3G Fashion Atelier?",
@@ -137,6 +142,7 @@ export const defaultContent: SiteContent = {
     products: products.map((product, index) => ({
       id: `product-${index + 1}`,
       ...product,
+      published: true,
     })),
   },
   gallery: {
@@ -144,6 +150,7 @@ export const defaultContent: SiteContent = {
       id,
       img: `/images/${id}.jpg`,
       caption,
+      published: true,
     })),
   },
   videos: [],

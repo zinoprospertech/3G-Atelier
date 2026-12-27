@@ -1,21 +1,55 @@
 export const cmsPermissions = [
-  { id: "site_info", label: "Business details" },
-  { id: "pages_navigation", label: "Pages and navigation" },
-  { id: "catalog", label: "Products and prices" },
-  { id: "gallery", label: "Gallery and media" },
-  { id: "forms", label: "Form copy" },
-  { id: "seo", label: "SEO" },
-  { id: "submissions", label: "View form submissions" },
-  { id: "delete_submissions", label: "Delete form submissions" },
-  { id: "review_moderation", label: "Publish customer reviews" },
-  { id: "admins", label: "Admins and roles" },
+  { id: "site_info", label: "Business details", description: "Edit public contact information and social links." },
+  { id: "pages_navigation", label: "Pages and publishing", description: "Edit page copy, navigation, and publication status." },
+  { id: "catalog", label: "Products and prices", description: "Manage product details, prices, and publication." },
+  { id: "gallery", label: "Gallery and media", description: "Manage images, videos, and publication." },
+  { id: "forms", label: "Form copy", description: "Edit public form labels and introductions." },
+  { id: "seo", label: "SEO", description: "Edit search titles, descriptions, and preview images." },
+  { id: "submissions", label: "View form submissions", description: "Read customer orders, inquiries, and feedback." },
+  { id: "delete_submissions", label: "Delete form submissions", description: "Permanently remove customer submissions." },
+  { id: "review_moderation", label: "Publish customer reviews", description: "Approve or reject reviews submitted for publication." },
+  { id: "admins", label: "Admins and roles", description: "Manage team accounts and roles within your own access." },
+  { id: "team_workspace", label: "Team tasks and discussion", description: "Create tasks, assign owners, and discuss shared work." },
 ] as const;
 
 export type CmsPermission = (typeof cmsPermissions)[number]["id"];
+export const sitePageDefaults = [
+  { path: "/", label: "Atelier", published: true, showInNavigation: true },
+  { path: "/about", label: "Behind the Seams", published: true, showInNavigation: true },
+  { path: "/services", label: "Services", published: true, showInNavigation: true },
+  { path: "/the-sewing-room", label: "The Sewing Room", published: true, showInNavigation: true },
+  { path: "/gallery", label: "Gallery", published: true, showInNavigation: true },
+  { path: "/reviews", label: "Reviews", published: true, showInNavigation: true },
+  { path: "/contact-page", label: "Book A Fitting", published: true, showInNavigation: false },
+  { path: "/privacy", label: "Privacy", published: true, showInNavigation: false },
+] as const;
+
+export type SitePageSetting = {
+  path: (typeof sitePageDefaults)[number]["path"];
+  label: string;
+  published: boolean;
+  showInNavigation: boolean;
+};
+
+export function canonicalSitePath(path: string) {
+  return path === "/galllery" ? "/gallery" : path;
+}
+
+export function isSitePagePublished(settings: SitePageSetting[], path: string) {
+  return settings.find((page) => page.path === canonicalSitePath(path))?.published ?? true;
+}
+
+export function navigationFromPageSettings(settings: SitePageSetting[]) {
+  return settings
+    .filter((page) => page.published && page.showInNavigation)
+    .map(({ path, label }) => ({ path, label }));
+}
+
 export type CmsSection =
   | "site"
   | "socialLinks"
   | "navigation"
+  | "pageSettings"
   | "pages"
   | "catalog"
   | "gallery"
@@ -42,8 +76,9 @@ export type SiteContent = {
     address: string;
     map: string;
   };
-  socialLinks: Array<{ id: string; label: string; url: string }>;
+  socialLinks: Array<{ id: string; label: string; url: string; published: boolean }>;
   navigation: Array<{ path: string; label: string }>;
+  pageSettings: SitePageSetting[];
   pages: {
     home: {
       title: string;
@@ -55,7 +90,7 @@ export type SiteContent = {
       whoTitle: string;
       whoBody: string;
       offersTitle: string;
-      offers: Array<{ title: string; body: string }>;
+      offers: Array<{ title: string; body: string; published: boolean }>;
       reasonsTitle: string;
       reasons: Array<{ title: string; body: string }>;
       ctaTitle: string;
@@ -90,12 +125,13 @@ export type SiteContent = {
       desc: string;
       price: string;
       img: string;
+      published: boolean;
     }>;
   };
   gallery: {
-    items: Array<{ id: string; img: string; caption: string }>;
+    items: Array<{ id: string; img: string; caption: string; published: boolean }>;
   };
-  videos: Array<{ id: string; title: string; url: string }>;
+  videos: Array<{ id: string; title: string; url: string; published: boolean }>;
   forms: Record<FormKey, FormCopy>;
   seo: Record<string, { title: string; description: string; image: string }>;
 };
@@ -104,12 +140,19 @@ export type CmsSession = {
   email: string;
   isSuperAdmin: boolean;
   permissions: CmsPermission[];
+  displayName?: string;
+  jobTitle?: string;
+  avatarUrl?: string;
 };
 
 export type CmsRole = {
   id: string;
   name: string;
+  description: string;
+  color: string;
   permissions: CmsPermission[];
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type CmsAdmin = {
@@ -117,12 +160,17 @@ export type CmsAdmin = {
   roleId: string;
   roleName: string;
   isSuperAdmin: boolean;
+  displayName: string;
+  jobTitle: string;
+  bio: string;
+  avatarUrl: string;
 };
 
 export const contentPermission: Record<CmsSection, CmsPermission> = {
   site: "site_info",
   socialLinks: "site_info",
   navigation: "pages_navigation",
+  pageSettings: "pages_navigation",
   pages: "pages_navigation",
   catalog: "catalog",
   gallery: "gallery",

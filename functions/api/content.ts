@@ -1,5 +1,11 @@
 import { defaultContent } from "../../src/data/default-content";
-import { isCmsSection, isValidContentValue, jsonResponse, type CmsEnv } from "../lib/cms";
+import {
+  isCmsSection,
+  isValidContentValue,
+  jsonResponse,
+  normalizeSiteContent,
+  type CmsEnv,
+} from "../lib/cms";
 import type { SiteContent } from "../../src/cms";
 
 export const onRequestGet: PagesFunction<CmsEnv> = async ({ env }) => {
@@ -15,6 +21,7 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ env }) => {
   }
 
   const content = structuredClone(defaultContent) as SiteContent;
+  let hasSavedPageSettings = false;
   for (const row of result.results) {
     if (!isCmsSection(row.section)) {
       console.error(`Ignoring unknown CMS section ${row.section}.`);
@@ -26,11 +33,12 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ env }) => {
         console.error(`Stored CMS section ${row.section} has an invalid shape.`);
         return jsonResponse({ message: "Stored site content is invalid." }, 500);
       }
+      if (row.section === "pageSettings") hasSavedPageSettings = true;
       (content as unknown as Record<string, unknown>)[row.section] = value;
     } catch (error) {
       console.error(`Stored CMS section ${row.section} is invalid.`, error);
       return jsonResponse({ message: "Stored site content is invalid." }, 500);
     }
   }
-  return jsonResponse({ content });
+  return jsonResponse({ content: normalizeSiteContent(content, hasSavedPageSettings) });
 };
