@@ -66,6 +66,9 @@ export function normalizeSiteContent(content: SiteContent, hasSavedPageSettings:
   content.catalog.products = showPublished(content.catalog.products);
   content.gallery.items = showPublished(content.gallery.items);
   content.videos = showPublished(content.videos);
+  if (!Array.isArray(content.pages.home.trustItems)) {
+    content.pages.home.trustItems = [...defaultContent.pages.home.trustItems];
+  }
 
   if (hasSavedPageSettings) {
     content.navigation = navigationFromPageSettings(content.pageSettings);
@@ -387,7 +390,10 @@ export function isValidContentValue(section: CmsSection, value: unknown) {
         actualKeys.every((key) => expectedKeys.includes(key)) &&
         expectedKeys.every(
           (key) => {
-            if (key === "published" && !Object.hasOwn(candidate, key)) return true;
+            if (
+              (key === "published" && !Object.hasOwn(candidate, key)) ||
+              (section === "pages" && key === "trustItems" && !Object.hasOwn(candidate, key))
+            ) return true;
             return Object.hasOwn(candidate, key) &&
               matches(
                 (template as Record<string, unknown>)[key],

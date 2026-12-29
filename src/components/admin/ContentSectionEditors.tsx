@@ -37,6 +37,7 @@ const pageFieldDescriptions: Record<string, string> = {
   "home.offersTitle": "The heading above the service cards on the Home page.",
   "home.reasonsTitle": "The heading above the reasons customers choose the atelier.",
   "home.reasons": "The short benefit cards shown near the bottom of the Home page.",
+  "home.trustItems": "The standards strip shown between the Home page benefits and fitting invitation. Keep entries factual; do not add unverified years, awards, or customer counts.",
   "home.ctaTitle": "The final call-to-action heading on the Home page.",
   "home.ctaBody": "The supporting sentence below the final call-to-action heading.",
   "home.ctaLabel": "The final Home page button label; it opens the fitting page.",
@@ -66,6 +67,7 @@ const pageFieldLabels: Record<string, string> = {
   "home.offersTitle": "Service section heading",
   "home.reasonsTitle": "Why choose us heading",
   "home.reasons": "Customer benefits",
+  "home.trustItems": "Atelier standards strip",
   "home.ctaTitle": "Fitting invitation heading",
   "home.ctaBody": "Fitting invitation text",
   "home.ctaLabel": "Fitting button text",
@@ -518,6 +520,7 @@ function PagePreview({
             <div className="cms-preview-cards">{home.offers.filter((item) => item.published).map((item, index) => <article key={`${item.title}-${index}`}><h3>{item.title}</h3><RichText value={item.body} /></article>)}</div>
             <h2>{home.reasonsTitle}</h2>
             <div className="cms-preview-cards">{home.reasons.map((item, index) => <article key={`${item.title}-${index}`}><h3>{item.title}</h3><RichText value={item.body} /></article>)}</div>
+            <h2>Atelier standards</h2><ul>{home.trustItems.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}</ul>
             <h2>{home.ctaTitle}</h2><RichText value={home.ctaBody} /><span className="cms-preview-button">{home.ctaLabel}</span>
           </>
         )}

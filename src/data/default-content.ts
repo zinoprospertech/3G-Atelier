@@ -12,7 +12,7 @@ const formCopy = (key: FormKey) => ({
 export const defaultContent: SiteContent = {
   site: {
     name: "3G Fashion Atelier",
-    logo: "/images/logo.png",
+    logo: "/images/atelier-wordmark.svg",
     ...site,
   },
   socialLinks: [],
@@ -29,7 +29,7 @@ export const defaultContent: SiteContent = {
     home: {
       title: "Atelier",
       welcome: "Welcome to 3G Fashion Atelier.",
-      tagline: "...Elegance Crafted to Perfection...",
+      tagline: "Elegance Crafted to Perfection",
       collectionCta: "Explore Our Collection",
       signatureTitle: "Unveil Your Signature Style.",
       signatureBody:
@@ -65,6 +65,12 @@ export const defaultContent: SiteContent = {
         { title: "Master Craftsmanship", body: "Meticulous attention to detail and flawless finishings." },
         { title: "Premium Fabrics", body: "Sourced from the finest mills to ensure ultimate comfort and longevity." },
         { title: "Tailored Fit", body: "Garments engineered to celebrate your natural silhouette." },
+        { title: "Personal Attention", body: "Each garment is shaped around your preferences, measurements, and occasion." },
+      ],
+      trustItems: [
+        "Made to your measurements",
+        "Thoughtful fabric selection",
+        "Careful finishing",
       ],
       ctaTitle: "Ready to transform your wardrobe?",
       ctaBody: "Let's bring your dream outfit to life.",

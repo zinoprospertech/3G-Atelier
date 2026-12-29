@@ -93,6 +93,7 @@ export type SiteContent = {
       offers: Array<{ title: string; body: string; published: boolean }>;
       reasonsTitle: string;
       reasons: Array<{ title: string; body: string }>;
+      trustItems: string[];
       ctaTitle: string;
       ctaBody: string;
       ctaLabel: string;
