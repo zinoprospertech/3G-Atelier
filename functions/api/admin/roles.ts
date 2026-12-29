@@ -65,6 +65,33 @@ function canGrant(actor: CmsActor, permissions: CmsPermission[]) {
   return actor.isSuperAdmin || permissions.every((permission) => actor.permissions.includes(permission));
 }
 
+type RoleSnapshot = Pick<CmsRole, "id" | "name" | "description" | "color" | "permissions">;
+
+async function writeRoleHistory(
+  env: CmsEnv,
+  actor: CmsActor,
+  roleId: string,
+  action: string,
+  before: unknown,
+  after: unknown,
+  targetAdmin = "",
+) {
+  await env.DB.prepare(
+    `INSERT INTO cms_role_history
+     (role_id, actor_email, target_admin, action, before_data, after_data)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      roleId,
+      actor.email,
+      targetAdmin,
+      action,
+      before === null ? null : JSON.stringify(before),
+      after === null ? null : JSON.stringify(after),
+    )
+    .run();
+}
+
 const roleColors = new Set(["plum", "terracotta", "sage", "sand", "slate", "blue"]);
 
 function readRoleDetails(body: RoleDetailsRequest) {
@@ -148,7 +175,10 @@ async function saveAdmin(
     if (result.meta.changes === 0) {
       return jsonResponse({ message: "Super admin assignments cannot be changed here." }, 403);
     }
-    await writeAudit(env, actor, "admin.assign", email);
+    const before = currentAdmin ? { roleId: currentAdmin.role_id } : null;
+    const after = { roleId: role.id };
+    await writeRoleHistory(env, actor, role.id, currentAdmin ? "admin.reset" : "admin.assign", before, after, email);
+    await writeAudit(env, actor, "admin.assign", email, `Role: ${role.name}${currentAdmin ? "; password reset" : ""}`);
     return jsonResponse({
       message: "Administrator saved. Share their initial password with them privately.",
     });
@@ -204,7 +234,16 @@ async function saveAdminRole(
     if (!updated.meta.changes) {
       return jsonResponse({ message: "Administrator changed before the role update. Reload and try again." }, 409);
     }
-    await writeAudit(env, actor, "admin.role.update", email);
+    await writeRoleHistory(
+      env,
+      actor,
+      parsedNextRole.id,
+      "admin.role.update",
+      { roleId: target.role_id },
+      { roleId: parsedNextRole.id },
+      email,
+    );
+    await writeAudit(env, actor, "admin.role.update", email, `${currentRole.name} → ${parsedNextRole.name}`);
     return jsonResponse({ message: "Administrator role updated." });
   } catch (error) {
     console.error(`Could not update the role for CMS administrator ${email}.`, error);
@@ -216,7 +255,7 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
   const result = await requirePermission(request, env, "admins");
   if (result.response || !result.actor) return result.response!;
   try {
-    const [roleResult, adminResult] = await Promise.all([
+    const [roleResult, adminResult, historyResult] = await Promise.all([
       env.DB.prepare(
         "SELECT id, name, description, color, permissions, created_at, updated_at FROM cms_roles ORDER BY name",
       ).all<{
@@ -243,6 +282,19 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
         avatar_url: string;
         role_name: string;
       }>(),
+      env.DB.prepare(
+        `SELECT id, role_id, actor_email, target_admin, action, before_data, after_data, created_at
+         FROM cms_role_history ORDER BY id DESC LIMIT 100`,
+      ).all<{
+        id: number;
+        role_id: string;
+        actor_email: string;
+        target_admin: string;
+        action: string;
+        before_data: string | null;
+        after_data: string | null;
+        created_at: string;
+      }>(),
     ]);
     const roles = roleResult.results.map(parseRole);
     const admins = adminResult.results.map((row) => ({
@@ -255,7 +307,17 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
       bio: row.bio,
       avatarUrl: row.avatar_url,
     }));
-    return jsonResponse({ roles, admins });
+    const history = historyResult.results.map((entry) => ({
+      id: entry.id,
+      roleId: entry.role_id,
+      actor: entry.actor_email,
+      targetAdmin: entry.target_admin,
+      action: entry.action,
+      before: entry.before_data ? JSON.parse(entry.before_data) : null,
+      after: entry.after_data ? JSON.parse(entry.after_data) : null,
+      createdAt: entry.created_at,
+    }));
+    return jsonResponse({ roles, admins, history });
   } catch (error) {
     console.error("Could not load CMS roles and admins.", error);
     return jsonResponse({ message: "Could not load roles and administrators." }, 500);
@@ -296,7 +358,9 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
     )
       .bind(id, details.name, details.description, details.color, JSON.stringify(details.permissions))
       .run();
-    await writeAudit(env, result.actor, "role.create", id);
+    const snapshot: RoleSnapshot = { id, ...details };
+    await writeRoleHistory(env, result.actor, id, "role.create", null, snapshot);
+    await writeAudit(env, result.actor, "role.create", id, `Created ${details.name} with ${details.permissions.length} capability(ies).`);
     return jsonResponse({ role: { id, ...details } }, 201);
   } catch (error) {
     console.error("Could not create CMS role.", error);
@@ -336,7 +400,8 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
   try {
     const currentRole = await readRole(env, body.id);
     if (!currentRole) return jsonResponse({ message: "Role not found." }, 404);
-    if (!canGrant(result.actor, parseRole(currentRole).permissions)) {
+    const currentSnapshot = parseRole(currentRole);
+    if (!canGrant(result.actor, currentSnapshot.permissions)) {
       return jsonResponse({ message: "You cannot manage a role with permissions you do not have." }, 403);
     }
     if (
@@ -359,7 +424,21 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
       )
       .run();
     if (update.meta.changes === 0) return jsonResponse({ message: "Role not found." }, 404);
-    await writeAudit(env, result.actor, "role.update", body.id);
+    const nextSnapshot: RoleSnapshot = { id: body.id, ...details };
+    const removed = currentSnapshot.permissions.filter((permission) => !details.permissions.includes(permission));
+    const added = details.permissions.filter((permission) => !currentSnapshot.permissions.includes(permission));
+    await writeRoleHistory(env, result.actor, body.id, "role.update", currentSnapshot, nextSnapshot);
+    await writeAudit(
+      env,
+      result.actor,
+      "role.update",
+      body.id,
+      [
+        currentSnapshot.name !== details.name ? `Name: ${currentSnapshot.name} → ${details.name}` : "",
+        added.length ? `Granted: ${added.join(", ")}` : "",
+        removed.length ? `Removed: ${removed.join(", ")}` : "",
+      ].filter(Boolean).join("; ") || "Updated role profile.",
+    );
     return jsonResponse({ role: { id: body.id, ...details }, message: "Role updated." });
   } catch (error) {
     console.error(`Could not update CMS role ${body.id}.`, error);
@@ -404,6 +483,7 @@ export const onRequestDelete: PagesFunction<CmsEnv> = async ({ request, env }) =
       if (!removed.meta.changes) {
         return jsonResponse({ message: "Administrator changed before removal. Reload and try again." }, 409);
       }
+      await writeRoleHistory(env, result.actor, target.role_id, "admin.remove", { roleId: target.role_id }, null, email);
       await writeAudit(env, result.actor, "admin.remove", email);
       return jsonResponse({ message: "Administrator removed." });
     } catch (error) {
@@ -433,7 +513,8 @@ export const onRequestDelete: PagesFunction<CmsEnv> = async ({ request, env }) =
       .bind(body.id)
       .run();
     if (!deleted.meta.changes) return jsonResponse({ message: "Role not found." }, 404);
-    await writeAudit(env, result.actor, "role.remove", body.id);
+    await writeRoleHistory(env, result.actor, body.id, "role.remove", parseRole(role), null);
+    await writeAudit(env, result.actor, "role.remove", body.id, `Removed role ${role.name}.`);
     return jsonResponse({ message: "Role deleted." });
   } catch (error) {
     console.error(`Could not remove CMS role ${body.id}.`, error);

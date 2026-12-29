@@ -1,5 +1,8 @@
 import {
   jsonResponse,
+  hasPermission,
+  isSameOrigin,
+  notifyCmsUsers,
   requirePermission,
   writeAudit,
   type CmsEnv,
@@ -19,6 +22,7 @@ type TaskRequest = {
   assigneeEmail?: unknown;
   dueDate?: unknown;
   body?: unknown;
+  meetingId?: unknown;
 };
 
 const statuses = new Set<TaskStatus>(["open", "in_progress", "done"]);
@@ -41,6 +45,20 @@ async function validAssignee(env: CmsEnv, value: unknown) {
   return member?.email ?? undefined;
 }
 
+async function taskRecipients(env: CmsEnv, taskId: string, extra: string[] = []) {
+  const [task, watchers] = await Promise.all([
+    env.DB.prepare("SELECT assignee_email, created_by FROM cms_tasks WHERE id = ?")
+      .bind(taskId).first<{ assignee_email: string | null; created_by: string }>(),
+    env.DB.prepare("SELECT email FROM cms_task_watchers WHERE task_id = ?")
+      .bind(taskId).all<{ email: string }>(),
+  ]);
+  return [
+    ...(task ? [task.assignee_email, task.created_by].filter((email): email is string => !!email) : []),
+    ...watchers.results.map(({ email }) => email),
+    ...extra,
+  ];
+}
+
 export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
   const result = await requirePermission(request, env, "team_workspace");
   if (result.response || !result.actor) return result.response!;
@@ -49,9 +67,11 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
       env.DB.prepare(
         `SELECT tasks.id, tasks.title, tasks.description, tasks.status, tasks.priority,
                 tasks.assignee_email, COALESCE(assignee.display_name, '') AS assignee_name,
-                tasks.created_by, tasks.due_date, tasks.created_at, tasks.updated_at
+                tasks.created_by, tasks.due_date, tasks.created_at, tasks.updated_at,
+                tasks.meeting_id, COALESCE(meetings.title, '') AS meeting_title
          FROM cms_tasks AS tasks
          LEFT JOIN cms_admins AS assignee ON assignee.email = tasks.assignee_email
+         LEFT JOIN cms_meetings AS meetings ON meetings.id = tasks.meeting_id
          ORDER BY CASE tasks.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,
                   tasks.updated_at DESC
          LIMIT 100`,
@@ -67,6 +87,8 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
         due_date: string;
         created_at: string;
         updated_at: string;
+        meeting_id: string | null;
+        meeting_title: string;
       }>(),
       env.DB.prepare(
         `SELECT email, display_name, job_title, bio, avatar_url
@@ -81,8 +103,9 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
       }>(),
     ]);
     const taskIds = tasks.results.map(({ id }) => id);
-    const comments = taskIds.length
-      ? await env.DB.prepare(
+    const [comments, watchers] = taskIds.length
+      ? await Promise.all([
+          env.DB.prepare(
           `SELECT id, task_id, author_email, body, created_at
            FROM cms_task_comments
            WHERE task_id IN (${taskIds.map(() => "?").join(",")})
@@ -96,8 +119,19 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
             author_email: string;
             body: string;
             created_at: string;
-          }>()
-      : { results: [] };
+          }>(),
+          env.DB.prepare(
+            `SELECT task_id, email FROM cms_task_watchers
+             WHERE task_id IN (${taskIds.map(() => "?").join(",")})`,
+          ).bind(...taskIds).all<{ task_id: string; email: string }>(),
+        ])
+      : [{ results: [] }, { results: [] }];
+    const watcherMap = new Map<string, string[]>();
+    for (const watcher of watchers.results) {
+      const current = watcherMap.get(watcher.task_id) ?? [];
+      current.push(watcher.email);
+      watcherMap.set(watcher.task_id, current);
+    }
     const commentsByTask = new Map<string, Array<{
       id: string;
       authorEmail: string;
@@ -128,6 +162,10 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
         dueDate: task.due_date,
         createdAt: task.created_at,
         updatedAt: task.updated_at,
+        meetingId: task.meeting_id,
+        meetingTitle: task.meeting_title,
+        watchers: watcherMap.get(task.id) ?? [],
+        isWatching: (watcherMap.get(task.id) ?? []).includes(result.actor!.email),
         comments: commentsByTask.get(task.id) ?? [],
       })),
       members: members.results.map((member) => ({
@@ -153,6 +191,7 @@ async function readRequest(request: Request): Promise<TaskRequest | Response> {
 }
 
 export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => {
+  if (!isSameOrigin(request)) return jsonResponse({ message: "Cross-origin team updates are not allowed." }, 403);
   const result = await requirePermission(request, env, "team_workspace");
   if (result.response || !result.actor) return result.response!;
   const body = await readRequest(request);
@@ -168,9 +207,9 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
       return jsonResponse({ message: "Enter a comment of up to 1,000 characters." }, 400);
     }
     try {
-      const task = await env.DB.prepare("SELECT id FROM cms_tasks WHERE id = ?")
+      const task = await env.DB.prepare("SELECT id, title FROM cms_tasks WHERE id = ?")
         .bind(body.taskId)
-        .first<{ id: string }>();
+        .first<{ id: string; title: string }>();
       if (!task) return jsonResponse({ message: "Task not found." }, 404);
       const id = crypto.randomUUID();
       await env.DB.prepare(
@@ -184,10 +223,42 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
         .bind(task.id)
         .run();
       await writeAudit(env, result.actor, "task.comment", task.id);
+      const mentions = body.body.match(/(?:^|\s)@([^\s,;]+)/g)?.map((value) => value.trim().slice(1)) ?? [];
+      await notifyCmsUsers(
+        env,
+        result.actor.email,
+        await taskRecipients(env, task.id, mentions),
+        "New task discussion",
+        `${result.actor.displayName || result.actor.email} commented on “${task.title}”: ${body.body.trim().slice(0, 180)}`,
+        "/cms",
+      );
       return jsonResponse({ id, message: "Comment added." }, 201);
     } catch (error) {
       console.error(`Could not add a comment to task ${body.taskId}.`, error);
       return jsonResponse({ message: "Could not add this comment." }, 500);
+    }
+  }
+
+  if (body.kind === "watch" || body.kind === "unwatch") {
+    if (typeof body.taskId !== "string") return jsonResponse({ message: "Choose a task to follow." }, 400);
+    try {
+      const exists = await env.DB.prepare("SELECT id FROM cms_tasks WHERE id = ?")
+        .bind(body.taskId).first<{ id: string }>();
+      if (!exists) return jsonResponse({ message: "Task not found." }, 404);
+      if (body.kind === "watch") {
+        await env.DB.prepare(
+          "INSERT OR IGNORE INTO cms_task_watchers (task_id, email) VALUES (?, ?)",
+        ).bind(body.taskId, result.actor.email).run();
+      } else {
+        await env.DB.prepare(
+          "DELETE FROM cms_task_watchers WHERE task_id = ? AND email = ?",
+        ).bind(body.taskId, result.actor.email).run();
+      }
+      await writeAudit(env, result.actor, body.kind === "watch" ? "task.follow" : "task.unfollow", body.taskId);
+      return jsonResponse({ message: body.kind === "watch" ? "You are following this task." : "You stopped following this task." });
+    } catch (error) {
+      console.error(`Could not update task following for ${body.taskId}.`, error);
+      return jsonResponse({ message: "Could not update task following." }, 500);
     }
   }
 
@@ -206,11 +277,21 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
   try {
     const assigneeEmail = await validAssignee(env, body.assigneeEmail);
     if (assigneeEmail === undefined) return jsonResponse({ message: "Choose an active team member." }, 400);
+    let meetingId: string | null = null;
+    if (body.meetingId !== undefined && body.meetingId !== null && body.meetingId !== "") {
+      if (typeof body.meetingId !== "string" || !hasPermission(result.actor, "team_meetings")) {
+        return jsonResponse({ message: "You cannot attach tasks to a team meeting." }, 403);
+      }
+      const meeting = await env.DB.prepare("SELECT id FROM cms_meetings WHERE id = ?")
+        .bind(body.meetingId).first<{ id: string }>();
+      if (!meeting) return jsonResponse({ message: "Choose an existing team meeting." }, 400);
+      meetingId = meeting.id;
+    }
     const id = crypto.randomUUID();
     await env.DB.prepare(
       `INSERT INTO cms_tasks
-       (id, title, description, status, priority, assignee_email, created_by, due_date)
-       VALUES (?, ?, ?, 'open', ?, ?, ?, ?)`,
+       (id, title, description, status, priority, assignee_email, created_by, due_date, meeting_id)
+       VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -220,9 +301,20 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
         assigneeEmail,
         result.actor.email,
         body.dueDate,
+        meetingId,
       )
       .run();
     await writeAudit(env, result.actor, "task.create", id);
+    if (assigneeEmail) {
+      await notifyCmsUsers(
+        env,
+        result.actor.email,
+        [assigneeEmail],
+        "Task assigned to you",
+        `${result.actor.displayName || result.actor.email} assigned you “${body.title.trim()}”.`,
+        "/cms",
+      );
+    }
     return jsonResponse({ id, message: "Task created." }, 201);
   } catch (error) {
     console.error("Could not create a team task.", error);
@@ -231,6 +323,7 @@ export const onRequestPost: PagesFunction<CmsEnv> = async ({ request, env }) => 
 };
 
 export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
+  if (!isSameOrigin(request)) return jsonResponse({ message: "Cross-origin team updates are not allowed." }, 403);
   const result = await requirePermission(request, env, "team_workspace");
   if (result.response || !result.actor) return result.response!;
   const body = await readRequest(request);
@@ -249,6 +342,10 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
     return jsonResponse({ message: "Enter a valid task update." }, 400);
   }
   try {
+    const previous = await env.DB.prepare(
+      "SELECT assignee_email, status, title FROM cms_tasks WHERE id = ?",
+    ).bind(body.id).first<{ assignee_email: string | null; status: TaskStatus; title: string }>();
+    if (!previous) return jsonResponse({ message: "Task not found." }, 404);
     const assigneeEmail = await validAssignee(env, body.assigneeEmail);
     if (assigneeEmail === undefined) return jsonResponse({ message: "Choose an active team member." }, 400);
     const updated = await env.DB.prepare(
@@ -269,6 +366,19 @@ export const onRequestPut: PagesFunction<CmsEnv> = async ({ request, env }) => {
       .run();
     if (!updated.meta.changes) return jsonResponse({ message: "Task not found." }, 404);
     await writeAudit(env, result.actor, "task.update", body.id);
+    if (
+      assigneeEmail !== previous.assignee_email ||
+      body.status !== previous.status
+    ) {
+      await notifyCmsUsers(
+        env,
+        result.actor.email,
+        await taskRecipients(env, body.id, [previous.assignee_email ?? "", assigneeEmail ?? ""]),
+        "Team task updated",
+        `“${body.title.trim()}” was updated by ${result.actor.displayName || result.actor.email}.`,
+        "/cms",
+      );
+    }
     return jsonResponse({ message: "Task updated." });
   } catch (error) {
     console.error(`Could not update team task ${body.id}.`, error);

@@ -18,6 +18,9 @@ type TeamTask = {
   dueDate: string;
   createdAt: string;
   updatedAt: string;
+  meetingTitle: string;
+  watchers: string[];
+  isWatching: boolean;
   comments: TaskComment[];
 };
 type TaskDraft = {
@@ -160,6 +163,24 @@ export default function TeamWorkspace({ session }: { session: CmsSession }) {
     }
   }
 
+  async function toggleWatch(task: TeamTask) {
+    setBusyId(task.id);
+    setError("");
+    setMessage("");
+    try {
+      await request("/api/admin/tasks", {
+        method: "POST",
+        body: JSON.stringify({ kind: task.isWatching ? "unwatch" : "watch", taskId: task.id }),
+      });
+      await load();
+      setMessage(task.isWatching ? "You stopped following this task." : "You are following this task.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update task notifications.");
+    } finally {
+      setBusyId("");
+    }
+  }
+
   return (
     <section className="cms-team-workspace">
       <div className="cms-workspace-intro">
@@ -252,6 +273,7 @@ export default function TeamWorkspace({ session }: { session: CmsSession }) {
                     <span className={`cms-task-priority ${task.priority}`}>{task.priority}</span>
                   </div>
                   {task.description && <p>{task.description}</p>}
+                  {task.meetingTitle && <p className="cms-task-meeting">From meeting: {task.meetingTitle}</p>}
                   <label className="cms-field-label">
                     Progress
                     <select
@@ -282,6 +304,9 @@ export default function TeamWorkspace({ session }: { session: CmsSession }) {
                     </p>
                   )}
                   <p className="cms-task-creator">Created by {membersByEmail.get(task.createdBy)?.displayName || task.createdBy}</p>
+                  <button type="button" className="cms-text-button cms-task-follow" disabled={busyId === task.id} onClick={() => void toggleWatch(task)}>
+                    {task.isWatching ? "Following" : "Follow updates"} · {task.watchers.length}
+                  </button>
                   <div className="cms-task-comments">
                     <h5><MessageSquare size={14} /> Discussion ({task.comments.length})</h5>
                     {task.comments.map((comment) => (
@@ -298,6 +323,7 @@ export default function TeamWorkspace({ session }: { session: CmsSession }) {
                           onChange={(event) => setComments((current) => ({ ...current, [task.id]: event.target.value }))}
                           maxLength={1000}
                           rows={2}
+                          placeholder="Mention a teammate with @their-email to notify them."
                         />
                       </label>
                       <button className="cms-text-button" disabled={busyId === task.id || !(comments[task.id] ?? "").trim()}>

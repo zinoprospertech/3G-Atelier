@@ -6,13 +6,14 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
 
   try {
     const entries = await env.DB.prepare(
-      "SELECT actor, action, target, created_at FROM cms_audit_log ORDER BY id DESC LIMIT 100",
-    ).all<{ actor: string; action: string; target: string; created_at: string }>();
+      "SELECT actor, action, target, details, created_at FROM cms_audit_log ORDER BY id DESC LIMIT 100",
+    ).all<{ actor: string; action: string; target: string; details: string; created_at: string }>();
     return jsonResponse({
-      activity: entries.results.map(({ actor, action, target, created_at }) => ({
+      activity: entries.results.map(({ actor, action, target, details, created_at }) => ({
         actor,
         action,
         target,
+        details,
         createdAt: created_at,
       })),
     });

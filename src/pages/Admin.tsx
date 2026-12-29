@@ -38,6 +38,9 @@ import {
 } from "../components/admin/ContentSectionEditors";
 import TeamWorkspace from "../components/admin/TeamWorkspace";
 import ImageUploadField from "../components/admin/ImageUploadField";
+import { ContentDraftsPanel, ContentReviewPanel } from "../components/admin/ContentWorkflow";
+import TeamMeetings from "../components/admin/TeamMeetings";
+import NotificationInbox from "../components/admin/NotificationInbox";
 import RichText from "../components/RichText";
 import {
   cmsPermissions,
@@ -49,7 +52,6 @@ import {
   type FormKey,
   type SiteContent,
   type SitePageSetting,
-  navigationFromPageSettings,
   sitePageDefaults,
 } from "../cms";
 import { useContent } from "../data/content-context";
@@ -77,8 +79,18 @@ type DashboardOverview = {
   reviewCounts: { pending: number; approved: number; rejected: number } | null;
 };
 type MediaItem = { key: string; url: string; size: number; uploadedAt: string };
-type AdminPanel = "overview" | "content" | "submissions" | "reviews" | "admins" | "workspace" | "account";
-type AdminActivity = { actor: string; action: string; target: string; createdAt: string };
+type AdminPanel = "overview" | "content" | "contentReviews" | "submissions" | "reviews" | "admins" | "workspace" | "meetings" | "account";
+type AdminActivity = { actor: string; action: string; target: string; details: string; createdAt: string };
+type RoleHistoryEntry = {
+  id: number;
+  roleId: string;
+  actor: string;
+  targetAdmin: string;
+  action: string;
+  before: unknown;
+  after: unknown;
+  createdAt: string;
+};
 type ModeratedReview = {
   id: number;
   name: string;
@@ -157,6 +169,19 @@ function hasPermission(session: CmsSession, permission: CmsPermission) {
   return session.isSuperAdmin || session.permissions.includes(permission);
 }
 
+function cmsSection(value: string): CmsSection | undefined {
+  return sections.find((section) => section.id === value)?.id;
+}
+
+function siteDetails(value: unknown): SiteContent["site"] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const keys: Array<keyof SiteContent["site"]> = ["name", "logo", "email", "phone", "wa", "hours", "address", "map"];
+  return keys.every((key) => typeof record[key] === "string")
+    ? Object.fromEntries(keys.map((key) => [key, record[key]])) as SiteContent["site"]
+    : undefined;
+}
+
 function generateStrongPassword() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   let binary = "";
@@ -179,6 +204,8 @@ export default function Admin() {
   const [activePanel, setActivePanel] = useState<AdminPanel>("overview");
   const [draft, setDraft] = useState("");
   const [draftSection, setDraftSection] = useState<CmsSection>("site");
+  const [draftRevisionId, setDraftRevisionId] = useState<string>();
+  const [workflowRefreshToken, setWorkflowRefreshToken] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -301,6 +328,7 @@ export default function Admin() {
     setDraft(JSON.stringify(content[activeSection], null, 2));
     setDraftSection(activeSection);
     if (activeSection === "site") setSiteDraft(content.site);
+    setDraftRevisionId(undefined);
   }, [activeSection, content]);
 
   function updateSiteField(key: keyof SiteContent["site"], value: string) {
@@ -341,22 +369,74 @@ export default function Admin() {
     setMessage("");
     try {
       const value: unknown = JSON.parse(draft);
-      await api("/api/admin/content", {
-        method: "PUT",
-        body: JSON.stringify({ section: activeSection, value }),
+      const result = await api<{ id: string }>("/api/admin/content-workflow", {
+        method: "POST",
+        body: JSON.stringify({ action: "save", id: draftRevisionId, section: activeSection, value }),
       });
-      const updated = { ...content, [activeSection]: value } as SiteContent;
-      if (activeSection === "pageSettings") {
-        updated.navigation = navigationFromPageSettings(value as SitePageSetting[]);
-      }
-      setLocalContent(updated);
-      setContent(updated);
-      setMessage("Changes saved.");
+      setDraftRevisionId(result.id);
+      setWorkflowRefreshToken((token) => token + 1);
+      setMessage("Draft saved. It is not public until approved.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save these changes.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submitContentForReview() {
+    if (!draftRevisionId) {
+      setMessage("Save a draft before requesting review.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await api<{ message: string }>("/api/admin/content-workflow", {
+        method: "POST",
+        body: JSON.stringify({ action: "submit", id: draftRevisionId }),
+      });
+      setDraftRevisionId(undefined);
+      setWorkflowRefreshToken((token) => token + 1);
+      setMessage(result.message);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not submit this draft.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function resumeContentDraft(revision: { id: string; section: string; data: unknown }) {
+    const section = cmsSection(revision.section);
+    if (!section) return;
+    setActiveSection(section);
+    setDraftSection(section);
+    setDraft(JSON.stringify(revision.data, null, 2));
+    if (section === "site") {
+      const restored = siteDetails(revision.data);
+      if (restored) setSiteDraft(restored);
+    }
+    setDraftRevisionId(revision.id);
+    setMessage("Draft loaded. Save updates before requesting review.");
+  }
+
+  async function restoreContentRevision(historyId: number) {
+    const result = await api<{ id: string; section: string; data: unknown; message: string }>("/api/admin/content-workflow", {
+      method: "POST",
+      body: JSON.stringify({ action: "restore", historyId }),
+    });
+    const section = cmsSection(result.section);
+    if (!section) throw new Error("The restored revision refers to an unknown section.");
+    setActiveSection(section);
+    setDraftSection(section);
+    setDraft(JSON.stringify(result.data, null, 2));
+    if (section === "site") {
+      const restored = siteDetails(result.data);
+      if (!restored) throw new Error("The restored business details are invalid.");
+      setSiteDraft(restored);
+    }
+    setDraftRevisionId(result.id);
+    setWorkflowRefreshToken((token) => token + 1);
+    setMessage(result.message);
   }
 
   if (!session) {
@@ -410,10 +490,12 @@ export default function Admin() {
   const panelDetails: Record<AdminPanel, { title: string; description: string }> = {
     overview: { title: "Overview", description: "A quick look at your atelier website." },
     content: { title: "Site content", description: "Keep the public website accurate and up to date." },
+    contentReviews: { title: "Content approvals", description: "Review team drafts before they appear on the public website." },
     submissions: { title: "Submissions", description: "Review customer requests and messages." },
     reviews: { title: "Customer reviews", description: "Approve the reviews that appear publicly." },
     admins: { title: "Team access", description: "Manage administrators and their permissions." },
     workspace: { title: "Team workspace", description: "Coordinate work, ownership, and decisions together." },
+    meetings: { title: "Team meetings", description: "Record decisions and keep meeting actions connected to team tasks." },
     account: { title: "Account settings", description: "Keep your CMS sign-in details secure." },
   };
   const canViewSubmissions = hasPermission(session, "submissions");
@@ -449,6 +531,11 @@ export default function Admin() {
                 Reviews
               </PanelButton>
             )}
+            {hasPermission(session, "content_approval") && (
+              <PanelButton active={activePanel === "contentReviews"} onClick={() => setActivePanel("contentReviews")} icon={<Activity size={18} />}>
+                Content approvals
+              </PanelButton>
+            )}
             {hasPermission(session, "admins") && (
               <PanelButton active={activePanel === "admins"} onClick={() => setActivePanel("admins")} icon={<Users size={18} />}>
                 Team access
@@ -457,6 +544,11 @@ export default function Admin() {
             {hasPermission(session, "team_workspace") && (
               <PanelButton active={activePanel === "workspace"} onClick={() => setActivePanel("workspace")} icon={<ClipboardList size={18} />}>
                 Team workspace
+              </PanelButton>
+            )}
+            {hasPermission(session, "team_meetings") && (
+              <PanelButton active={activePanel === "meetings"} onClick={() => setActivePanel("meetings")} icon={<ClipboardList size={18} />}>
+                Team meetings
               </PanelButton>
             )}
             <PanelButton active={activePanel === "account"} onClick={() => setActivePanel("account")} icon={<Settings size={18} />}>
@@ -488,7 +580,10 @@ export default function Admin() {
               <h1>{panelDetails[activePanel].title}</h1>
               <p>{panelDetails[activePanel].description}</p>
             </div>
-            <span className="cms-online-status"><span />Website workspace</span>
+            <div className="cms-header-actions">
+              <NotificationInbox />
+              <span className="cms-online-status"><span />Website workspace</span>
+            </div>
           </header>
 
           {activePanel === "overview" && (
@@ -618,10 +713,19 @@ export default function Admin() {
               )}
               <div className="cms-save-row">
                 <button className="cms-primary-button" onClick={() => void saveContent()} disabled={busy || draftSection !== activeSection}>
-                  {busy ? "Saving…" : activeSection === "pageSettings" ? "Publish page settings" : activeSection === "catalog" ? "Save products" : activeSection === "gallery" ? "Save gallery" : "Save changes"}
+                  {busy ? "Saving…" : draftRevisionId ? "Update draft" : "Save draft"}
+                </button>
+                <button className="cms-secondary-button" type="button" onClick={() => void submitContentForReview()} disabled={busy || !draftRevisionId}>
+                  Request review
                 </button>
                 <span role="status">{message}</span>
               </div>
+              <ContentDraftsPanel
+                section={activeSection}
+                refreshToken={workflowRefreshToken}
+                onResume={resumeContentDraft}
+                onRestore={restoreContentRevision}
+              />
               {(activeSection === "catalog" || activeSection === "gallery") && (
                 <MediaManager permission={activeSection} onMessage={setMessage} />
               )}
@@ -630,8 +734,10 @@ export default function Admin() {
 
           {activePanel === "submissions" && canViewSubmissions && <SubmissionManager canDelete={canDeleteSubmissions} />}
           {activePanel === "reviews" && canModerateReviews && <ReviewManager />}
+          {activePanel === "contentReviews" && hasPermission(session, "content_approval") && <ContentReviewPanel actorEmail={session.email} />}
           {activePanel === "admins" && hasPermission(session, "admins") && <RoleManager session={session} />}
           {activePanel === "workspace" && hasPermission(session, "team_workspace") && <TeamWorkspace session={session} />}
+          {activePanel === "meetings" && hasPermission(session, "team_meetings") && <TeamMeetings session={session} />}
           {activePanel === "account" && (
             <section className="cms-account-grid">
               <AdminProfileForm
@@ -1593,6 +1699,7 @@ function AdminProfileForm({
 function RoleManager({ session }: { session: CmsSession }) {
   const [roles, setRoles] = useState<CmsRole[]>([]);
   const [admins, setAdmins] = useState<CmsAdmin[]>([]);
+  const [roleHistory, setRoleHistory] = useState<RoleHistoryEntry[]>([]);
   const [adminRoleDrafts, setAdminRoleDrafts] = useState<Record<string, string>>({});
   const [activity, setActivity] = useState<AdminActivity[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState("");
@@ -1612,9 +1719,10 @@ function RoleManager({ session }: { session: CmsSession }) {
   }
 
   const loadRoles = useCallback(async () => {
-    const result = await api<{ roles: CmsRole[]; admins: CmsAdmin[] }>("/api/admin/roles");
+    const result = await api<{ roles: CmsRole[]; admins: CmsAdmin[]; history: RoleHistoryEntry[] }>("/api/admin/roles");
     setRoles(result.roles);
     setAdmins(result.admins);
+    setRoleHistory(result.history);
     setAdminRoleDrafts(Object.fromEntries(result.admins.map((admin) => [admin.email, admin.roleId])));
     const assignable = result.roles.filter(
       (role) => role.id !== "superadmin" && canManageRole(role),
@@ -1643,8 +1751,12 @@ function RoleManager({ session }: { session: CmsSession }) {
   function togglePermission(permission: CmsPermission) {
     setRolePermissions((current) => {
       if (permission === "delete_submissions" && !current.includes("submissions")) return current;
+      if (permission === "team_meetings" && !current.includes("team_workspace")) return current;
       if (permission === "submissions" && current.includes(permission)) {
         return current.filter((item) => item !== permission && item !== "delete_submissions");
+      }
+      if (permission === "team_workspace" && current.includes(permission)) {
+        return current.filter((item) => item !== permission && item !== "team_meetings");
       }
       return current.includes(permission)
         ? current.filter((item) => item !== permission)
@@ -1750,6 +1862,15 @@ function RoleManager({ session }: { session: CmsSession }) {
     setRolePermissions(role.permissions);
   }
 
+  function duplicateRole(role: CmsRole) {
+    setEditingRoleId(undefined);
+    setRoleName(`${role.name} copy`.slice(0, 60));
+    setRoleDescription(role.description);
+    setRoleColor(role.color);
+    setRolePermissions([...role.permissions]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   async function saveAdminRole(admin: CmsAdmin) {
     const roleId = adminRoleDrafts[admin.email] ?? admin.roleId;
     setBusy(true);
@@ -1770,6 +1891,14 @@ function RoleManager({ session }: { session: CmsSession }) {
   }
 
   const assignableRoles = roles.filter((role) => role.id !== "superadmin" && canManageRole(role));
+  const originalRole = roles.find((role) => role.id === editingRoleId);
+  const addedCapabilities = originalRole
+    ? rolePermissions.filter((permission) => !originalRole.permissions.includes(permission))
+    : rolePermissions;
+  const removedCapabilities = originalRole
+    ? originalRole.permissions.filter((permission) => !rolePermissions.includes(permission))
+    : [];
+  const capabilityGroups = [...new Set(cmsPermissions.map(({ group }) => group))];
 
   return (
     <section className="space-y-6">
@@ -1813,25 +1942,48 @@ function RoleManager({ session }: { session: CmsSession }) {
             ))}
           </select>
         </label>
-        <fieldset className="grid gap-2 sm:grid-cols-2">
-          <legend>Capabilities</legend>
-          {cmsPermissions.map(({ id, label, description }) => {
-            const allowed = (session.isSuperAdmin || session.permissions.includes(id)) &&
-              editingRoleId !== "superadmin";
-            const dependencyMissing = id === "delete_submissions" && !rolePermissions.includes("submissions");
-            return (
-              <label key={id} className={`cms-capability-option${allowed && !dependencyMissing ? "" : " disabled"}`}>
-                <input
-                  type="checkbox"
-                  checked={rolePermissions.includes(id)}
-                  disabled={!allowed || dependencyMissing}
-                  onChange={() => togglePermission(id)}
-                />
-                <span><strong>{label}</strong><small>{description}</small></span>
-              </label>
-            );
-          })}
+        <fieldset className="cms-capability-groups">
+          <legend>Capabilities ({rolePermissions.length} selected)</legend>
+          {capabilityGroups.map((group) => (
+            <section className="cms-capability-group" key={group}>
+              <h4>{group}</h4>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {cmsPermissions.filter((permission) => permission.group === group).map(({ id, label, description }) => {
+                  const allowed = (session.isSuperAdmin || session.permissions.includes(id)) &&
+                    editingRoleId !== "superadmin";
+                  const dependencyMissing =
+                    (id === "delete_submissions" && !rolePermissions.includes("submissions")) ||
+                    (id === "team_meetings" && !rolePermissions.includes("team_workspace"));
+                  return (
+                    <label key={id} className={`cms-capability-option${allowed && !dependencyMissing ? "" : " disabled"}`}>
+                      <input
+                        type="checkbox"
+                        checked={rolePermissions.includes(id)}
+                        disabled={!allowed || dependencyMissing}
+                        onChange={() => togglePermission(id)}
+                      />
+                      <span><strong>{label}</strong><small>{description}</small></span>
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </fieldset>
+        <section className="cms-role-preview" aria-live="polite">
+          <h4>Access preview</h4>
+          {rolePermissions.length ? (
+            <ul>{rolePermissions.map((permission) => (
+              <li key={permission}>{cmsPermissions.find((item) => item.id === permission)?.label ?? permission}</li>
+            ))}</ul>
+          ) : <p>This role will have no CMS capabilities.</p>}
+          {(addedCapabilities.length > 0 || removedCapabilities.length > 0) && (
+            <p className="cms-role-diff">
+              {addedCapabilities.length > 0 && <>Granting: {addedCapabilities.map((cap) => cmsPermissions.find((item) => item.id === cap)?.label ?? cap).join(", ")}. </>}
+              {removedCapabilities.length > 0 && <>Removing: {removedCapabilities.map((cap) => cmsPermissions.find((item) => item.id === cap)?.label ?? cap).join(", ")}.</>}
+            </p>
+          )}
+        </section>
         <div className="flex flex-wrap gap-3">
           <button className="btn" disabled={busy}>{editingRoleId ? "Save role" : "Create role"}</button>
           {editingRoleId && (
@@ -1878,6 +2030,11 @@ function RoleManager({ session }: { session: CmsSession }) {
                   {role.id === "superadmin" ? "Edit profile" : "Edit role"}
                 </button>
                 {role.id !== "superadmin" && (
+                  <button type="button" className="cms-text-button" onClick={() => duplicateRole(role)} disabled={!canManageRole(role)}>
+                    Duplicate
+                  </button>
+                )}
+                {role.id !== "superadmin" && (
                 <button
                   type="button"
                   className="underline"
@@ -1891,6 +2048,23 @@ function RoleManager({ session }: { session: CmsSession }) {
           </article>
         ))}
       </div>
+
+      <section className="cms-role-history">
+        <div className="cms-card-heading"><div><h3>Role and access history</h3><p>Recorded before-and-after snapshots for role and account access changes.</p></div><Activity size={18} /></div>
+        {roleHistory.length ? (
+          <ol>
+            {roleHistory.slice(0, 20).map((entry) => (
+              <li key={entry.id}>
+                <div><strong>{entry.action.replace(/[._]/g, " ")}</strong><span>{entry.targetAdmin || entry.roleId}</span><small>{formatDate(entry.createdAt)} · by {entry.actor}</small></div>
+                <details>
+                  <summary>View change</summary>
+                  <pre>{JSON.stringify({ before: entry.before, after: entry.after }, null, 2)}</pre>
+                </details>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="cms-empty-state">No role changes recorded yet.</p>}
+      </section>
 
       <form className="space-y-3 border p-4" onSubmit={(event) => void assignAdmin(event)}>
         <h3>Add or reset a team member</h3>
@@ -2025,6 +2199,7 @@ function RoleManager({ session }: { session: CmsSession }) {
                 <time>{formatDate(entry.createdAt)}</time>
                 <strong>{entry.action.replace(/[._]/g, " ")}</strong>
                 <span>{entry.target}</span>
+                {entry.details && <small>{entry.details}</small>}
                 <small>by {entry.actor}</small>
               </li>
             ))}

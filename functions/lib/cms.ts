@@ -546,10 +546,33 @@ export async function writeAudit(
   actor: CmsActor,
   action: string,
   target: string,
+  details = "",
 ) {
-  await env.DB.prepare("INSERT INTO cms_audit_log (actor, action, target) VALUES (?, ?, ?)")
-    .bind(actor.email, action, target)
+  await env.DB.prepare("INSERT INTO cms_audit_log (actor, action, target, details) VALUES (?, ?, ?, ?)")
+    .bind(actor.email, action, target, details)
     .run();
+}
+
+export async function notifyCmsUsers(
+  env: CmsEnv,
+  actorEmail: string,
+  recipients: string[],
+  title: string,
+  body: string,
+  targetPath = "/cms",
+) {
+  const emails = [...new Set(recipients.map((email) => email.trim().toLowerCase()))]
+    .filter((email) => email && email !== actorEmail.toLowerCase());
+  if (!emails.length) return;
+  const statements = emails.map((email) =>
+    env.DB.prepare(
+      `INSERT INTO cms_notifications
+       (id, recipient_email, actor_email, title, body, target_path)
+       SELECT ?, ?, ?, ?, ?, ?
+       WHERE EXISTS (SELECT 1 FROM cms_admins WHERE email = ?)`,
+    ).bind(crypto.randomUUID(), email, actorEmail, title, body, targetPath, email),
+  );
+  await env.DB.batch(statements);
 }
 
 export function parsePermissionList(value: unknown): CmsPermission[] | undefined {
@@ -560,7 +583,10 @@ export function parsePermissionList(value: unknown): CmsPermission[] | undefined
     return undefined;
   }
   const permissions = [...new Set(value)] as CmsPermission[];
-  if (permissions.includes("delete_submissions") && !permissions.includes("submissions")) {
+  if (
+    (permissions.includes("delete_submissions") && !permissions.includes("submissions")) ||
+    (permissions.includes("team_meetings") && !permissions.includes("team_workspace"))
+  ) {
     return undefined;
   }
   return permissions;
