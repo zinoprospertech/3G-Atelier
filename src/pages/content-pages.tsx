@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Clock3, MapPin, Phone } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, Clock3, MapPin, Pause, Phone, Play } from "lucide-react";
 import { canonicalSitePath, isSitePagePublished, type FormKey } from "../cms";
 import { useContent } from "../data/content-context";
 import { serviceWaLink, waLink } from "../data/site";
@@ -195,7 +195,16 @@ export function Home() {
   const page = content.pages.home;
   const products = content.catalog.products.filter((product) => product.published);
   const [index, setIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
   const selected = products.length ? products[index % products.length] : undefined;
+
+  useEffect(() => {
+    if (products.length < 2 || isPaused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => {
+      setIndex((current) => (current + 1) % products.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isPaused, products.length]);
 
   return (
     <Page>
@@ -210,19 +219,26 @@ export function Home() {
           </div>
         </div>
         {selected && (
-          <div className="hero-product">
+          <div className="hero-product" role="region" aria-label="Featured atelier designs" aria-roledescription="carousel">
             <OptimizedImage
+              key={selected.id}
               src={selected.img}
               alt={`${selected.name} from the atelier collection`}
               className="hero-product-image"
               sizes="(max-width: 760px) 100vw, 48vw"
               fetchPriority="high"
             />
-            <div className="hero-product-caption">
+            <div className="hero-product-caption" role="group" aria-roledescription="slide" aria-label={`Slide ${index % products.length + 1} of ${products.length}`}>
               <span>{selected.name}</span>
               <div>
-                <button aria-label="Previous featured design" onClick={() => setIndex((index + products.length - 1) % products.length)}><ChevronLeft /></button>
-                <button aria-label="Next featured design" onClick={() => setIndex((index + 1) % products.length)}><ChevronRight /></button>
+                <span className="hero-slide-count" aria-hidden="true">{index % products.length + 1} / {products.length}</span>
+                <button type="button" aria-label="Previous featured design" onClick={() => setIndex((index + products.length - 1) % products.length)}><ChevronLeft /></button>
+                <button type="button" aria-label="Next featured design" onClick={() => setIndex((index + 1) % products.length)}><ChevronRight /></button>
+                {products.length > 1 && (
+                  <button type="button" aria-label={isPaused ? "Resume slideshow" : "Pause slideshow"} aria-pressed={isPaused} onClick={() => setIsPaused((paused) => !paused)}>
+                    {isPaused ? <Play /> : <Pause />}
+                  </button>
+                )}
               </div>
             </div>
           </div>
