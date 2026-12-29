@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, MessageSquare, Plus } from "lucide-react";
+import type { CmsSession } from "../../cms";
 
 type TaskStatus = "open" | "in_progress" | "done";
 type TaskPriority = "low" | "normal" | "urgent";
-type TeamMember = { email: string; displayName: string; jobTitle: string };
+type TeamMember = { email: string; displayName: string; jobTitle: string; bio: string; avatarUrl: string };
 type TaskComment = { id: string; authorEmail: string; body: string; createdAt: string };
 type TeamTask = {
   id: string;
@@ -53,9 +54,10 @@ function memberLabel(member: TeamMember) {
   return member.displayName ? `${member.displayName} (${member.email})` : member.email;
 }
 
-export default function TeamWorkspace() {
+export default function TeamWorkspace({ session }: { session: CmsSession }) {
   const [tasks, setTasks] = useState<TeamTask[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [showMyTasks, setShowMyTasks] = useState(false);
   const [draft, setDraft] = useState<TaskDraft>({
     title: "",
     description: "",
@@ -68,6 +70,15 @@ export default function TeamWorkspace() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const membersByEmail = new Map(members.map((member) => [member.email, member]));
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const visibleTasks = showMyTasks
+    ? tasks.filter((task) => task.assigneeEmail === session.email)
+    : tasks;
+  const myOpenTasks = tasks.filter(
+    (task) => task.assigneeEmail === session.email && task.status !== "done",
+  ).length;
 
   const load = useCallback(async () => {
     const result = await request<{ tasks: TeamTask[]; members: TeamMember[] }>("/api/admin/tasks");
@@ -155,10 +166,41 @@ export default function TeamWorkspace() {
         <div>
           <p className="cms-eyebrow">SHARED WORK</p>
           <h2>Team tasks and discussion</h2>
-          <p>Assign follow-ups, track progress, and keep decisions together with each task.</p>
+          <p>Coordinate ownership, deadlines, and decisions together. You have {myOpenTasks} unfinished task{myOpenTasks === 1 ? "" : "s"} assigned to you.</p>
         </div>
-        <span>{tasks.length} active and completed tasks</span>
+        <button
+          type="button"
+          className={showMyTasks ? "cms-secondary-button active" : "cms-secondary-button"}
+          aria-pressed={showMyTasks}
+          onClick={() => setShowMyTasks((current) => !current)}
+        >
+          {showMyTasks ? "Show all team tasks" : "Show my tasks"}
+        </button>
       </div>
+
+      <section className="cms-card cms-team-directory" aria-label="Team directory">
+        <div className="cms-team-directory-heading">
+          <div><h3>Your team</h3><p>Meet the people working in this CMS.</p></div>
+          <span>{members.length} member{members.length === 1 ? "" : "s"}</span>
+        </div>
+        {members.length ? (
+          <div className="cms-team-members">
+            {members.map((member) => (
+              <article className="cms-team-member" key={member.email}>
+                {member.avatarUrl
+                  ? <img src={member.avatarUrl} alt="" className="cms-team-member-avatar" />
+                  : <span className="cms-team-member-avatar cms-team-member-initial">{(member.displayName || member.email).slice(0, 1).toUpperCase()}</span>}
+                <div>
+                  <strong>{member.displayName || member.email}</strong>
+                  <span>{member.jobTitle || "Atelier team"}</span>
+                  {member.bio && <p>{member.bio}</p>}
+                  <a href={`mailto:${member.email}`}>{member.email}</a>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : <p className="cms-empty-state">No team accounts are available yet.</p>}
+      </section>
 
       <form className="cms-card cms-task-create" onSubmit={(event) => void createTask(event)}>
         <h3><Plus size={18} /> Add a shared task</h3>
@@ -199,7 +241,7 @@ export default function TeamWorkspace() {
 
       <div className="cms-task-board">
         {taskStatuses.map((status) => {
-          const columnTasks = tasks.filter((task) => task.status === status.id);
+          const columnTasks = visibleTasks.filter((task) => task.status === status.id);
           return (
             <section className="cms-task-column" key={status.id}>
               <header><h3>{status.label}</h3><span>{columnTasks.length}</span></header>
@@ -233,13 +275,18 @@ export default function TeamWorkspace() {
                       {members.map((member) => <option key={member.email} value={member.email}>{memberLabel(member)}</option>)}
                     </select>
                   </label>
-                  {task.dueDate && <p className="cms-task-due"><CalendarDays size={14} /> Due {task.dueDate}</p>}
-                  <p className="cms-task-creator">Created by {task.createdBy}</p>
+                  {task.dueDate && (
+                    <p className={`cms-task-due${task.status !== "done" && task.dueDate < today ? " overdue" : ""}`}>
+                      <CalendarDays size={14} /> Due {task.dueDate}
+                      {task.status !== "done" && task.dueDate < today && <strong>Overdue</strong>}
+                    </p>
+                  )}
+                  <p className="cms-task-creator">Created by {membersByEmail.get(task.createdBy)?.displayName || task.createdBy}</p>
                   <div className="cms-task-comments">
                     <h5><MessageSquare size={14} /> Discussion ({task.comments.length})</h5>
                     {task.comments.map((comment) => (
                       <div className="cms-task-comment" key={comment.id}>
-                        <strong>{comment.authorEmail}</strong><p>{comment.body}</p>
+                        <strong>{membersByEmail.get(comment.authorEmail)?.displayName || comment.authorEmail}</strong><p>{comment.body}</p>
                       </div>
                     ))}
                     <form onSubmit={(event) => void addComment(event, task)}>

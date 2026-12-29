@@ -254,8 +254,11 @@ async function readCmsSession(request: Request, env: CmsEnv) {
 
 async function loadAdmin(email: string, env: CmsEnv) {
   const row = await env.DB.prepare(
-    `SELECT email, role_id, is_superadmin, display_name, job_title, avatar_url
-     FROM cms_admins WHERE email = ?`,
+    `SELECT admins.email, admins.role_id, admins.is_superadmin, admins.display_name,
+            admins.job_title, admins.avatar_url, roles.name AS role_name
+     FROM cms_admins AS admins
+     JOIN cms_roles AS roles ON roles.id = admins.role_id
+     WHERE admins.email = ?`,
   )
     .bind(email)
     .first<{
@@ -265,16 +268,17 @@ async function loadAdmin(email: string, env: CmsEnv) {
       display_name: string;
       job_title: string;
       avatar_url: string;
+      role_name: string;
     }>();
 
   if (!row) return undefined;
-  const role = await env.DB.prepare("SELECT permissions FROM cms_roles WHERE id = ?")
-    .bind(row.role_id)
-    .first<{ permissions: string }>();
-  if (!role) throw new Error(`CMS role ${row.role_id} is missing`);
 
   let permissions: CmsPermission[];
   try {
+    const role = await env.DB.prepare("SELECT permissions FROM cms_roles WHERE id = ?")
+      .bind(row.role_id)
+      .first<{ permissions: string }>();
+    if (!role) throw new Error(`CMS role ${row.role_id} is missing`);
     const parsed = JSON.parse(role.permissions) as unknown;
     const parsedPermissions = parsePermissionList(parsed);
     if (!parsedPermissions) {
@@ -288,6 +292,7 @@ async function loadAdmin(email: string, env: CmsEnv) {
 
   return {
     email: row.email,
+    roleName: row.role_name,
     isSuperAdmin: row.is_superadmin === 1,
     permissions: row.is_superadmin === 1 ? cmsPermissions.map(({ id }) => id) : permissions,
     displayName: row.display_name,

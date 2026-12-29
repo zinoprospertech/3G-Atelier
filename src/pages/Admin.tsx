@@ -13,6 +13,8 @@ import {
   Activity,
   ClipboardList,
   ExternalLink,
+  Eye,
+  EyeOff,
   Images,
   Inbox,
   LayoutDashboard,
@@ -168,6 +170,7 @@ export default function Admin() {
   const [authRequired, setAuthRequired] = useState(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [content, setLocalContent] = useState<SiteContent>(defaultContent);
   const [siteDraft, setSiteDraft] = useState<SiteContent["site"]>(defaultContent.site);
@@ -179,10 +182,12 @@ export default function Admin() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
+  const [showEmailPassword, setShowEmailPassword] = useState(false);
   const [newAccountEmail, setNewAccountEmail] = useState("");
   const [emailMessage, setEmailMessage] = useState("");
 
@@ -357,10 +362,17 @@ export default function Admin() {
   if (!session) {
     return (
       <main className="cms-login">
-        <section className="cms-login-card">
-          <p className="cms-eyebrow">3G FASHION ATELIER</p>
-          <h1>Welcome back</h1>
-          <p>Sign in to manage your atelier website.</p>
+        <div className="cms-login-shell">
+          <aside className="cms-login-brand">
+            <span className="cms-brand-mark">3G</span>
+            <p className="cms-eyebrow">3G FASHION ATELIER</p>
+            <h1>Your atelier,<br />beautifully organized.</h1>
+            <p>Manage the site, coordinate with your team, and keep every detail in good hands.</p>
+          </aside>
+          <section className="cms-login-card">
+          <p className="cms-eyebrow">TEAM WORKSPACE</p>
+          <h2>Welcome back</h2>
+          <p>Sign in with the account details provided by your administrator.</p>
           {authRequired ? (
             <form onSubmit={(event) => void signIn(event)}>
               <label className="cms-field-label">
@@ -369,7 +381,13 @@ export default function Admin() {
               </label>
               <label className="cms-field-label">
                 Password
-                <input className="cms-input" type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required />
+                <span className="cms-password-field">
+                  <input className="cms-input" type={showLoginPassword ? "text" : "password"} autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required />
+                  <button type="button" className="cms-password-toggle" onClick={() => setShowLoginPassword((show) => !show)} aria-label={showLoginPassword ? "Hide password" : "Show password"} aria-pressed={showLoginPassword}>
+                    {showLoginPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                    <span>{showLoginPassword ? "Hide" : "Show"}</span>
+                  </button>
+                </span>
               </label>
               <button className="cms-primary-button" disabled={loginBusy}>{loginBusy ? "Signing in…" : "Sign in"}</button>
               {loadError && <p className="cms-error" role="alert">{loadError}</p>}
@@ -383,7 +401,8 @@ export default function Admin() {
             <p>Checking CMS sign-in…</p>
           )}
           <a className="cms-text-button" href="/">Return to the public site</a>
-        </section>
+          </section>
+        </div>
       </main>
     );
   }
@@ -440,6 +459,9 @@ export default function Admin() {
                 Team workspace
               </PanelButton>
             )}
+            <PanelButton active={activePanel === "account"} onClick={() => setActivePanel("account")} icon={<Settings size={18} />}>
+              My account
+            </PanelButton>
           </nav>
           <div className="cms-sidebar-spacer" />
           <a className="cms-public-link" href="/" target="_blank" rel="noreferrer">
@@ -453,9 +475,6 @@ export default function Admin() {
               <strong>{session.displayName || session.email}</strong>
               <small>{session.jobTitle || (session.isSuperAdmin ? "Super admin" : "Administrator")}</small>
             </span>
-            <button className="cms-icon-button" aria-label="Account settings" title="Account settings" onClick={() => setActivePanel("account")}>
-              <Settings size={17} />
-            </button>
             <button className="cms-icon-button" aria-label="Sign out" title="Sign out" onClick={() => void signOut()}>
               <LogOut size={17} />
             </button>
@@ -474,6 +493,7 @@ export default function Admin() {
 
           {activePanel === "overview" && (
             <DashboardOverview
+              session={session}
               content={content}
               canViewSubmissions={canViewSubmissions}
               canViewAnalytics={canViewAnalytics}
@@ -611,7 +631,7 @@ export default function Admin() {
           {activePanel === "submissions" && canViewSubmissions && <SubmissionManager canDelete={canDeleteSubmissions} />}
           {activePanel === "reviews" && canModerateReviews && <ReviewManager />}
           {activePanel === "admins" && hasPermission(session, "admins") && <RoleManager session={session} />}
-          {activePanel === "workspace" && hasPermission(session, "team_workspace") && <TeamWorkspace />}
+          {activePanel === "workspace" && hasPermission(session, "team_workspace") && <TeamWorkspace session={session} />}
           {activePanel === "account" && (
             <section className="cms-account-grid">
               <AdminProfileForm
@@ -622,7 +642,10 @@ export default function Admin() {
                 <div><h2>Change password</h2><p>Use at least 8 characters and keep it private.</p></div>
                 <label className="cms-field-label">
                   Current password
-                  <input className="cms-input" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+                  <span className="cms-password-field">
+                    <input className="cms-input" type={showCurrentPassword ? "text" : "password"} autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+                    <button type="button" className="cms-password-toggle" onClick={() => setShowCurrentPassword((show) => !show)} aria-label={showCurrentPassword ? "Hide current password" : "Show current password"} aria-pressed={showCurrentPassword}>{showCurrentPassword ? <EyeOff size={17} /> : <Eye size={17} />}<span>{showCurrentPassword ? "Hide" : "Show"}</span></button>
+                  </span>
                 </label>
                 <label className="cms-field-label">
                   New password (8+ characters)
@@ -640,7 +663,10 @@ export default function Admin() {
                 <div><h2>Sign-in email</h2><p>Changing this updates the login email for this admin account only.</p></div>
                 <label className="cms-field-label">
                   Current password
-                  <input className="cms-input" type="password" autoComplete="current-password" value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} required />
+                  <span className="cms-password-field">
+                    <input className="cms-input" type={showEmailPassword ? "text" : "password"} autoComplete="current-password" value={emailPassword} onChange={(event) => setEmailPassword(event.target.value)} required />
+                    <button type="button" className="cms-password-toggle" onClick={() => setShowEmailPassword((show) => !show)} aria-label={showEmailPassword ? "Hide current password" : "Show current password"} aria-pressed={showEmailPassword}>{showEmailPassword ? <EyeOff size={17} /> : <Eye size={17} />}<span>{showEmailPassword ? "Hide" : "Show"}</span></button>
+                  </span>
                 </label>
                 <label className="cms-field-label">
                   New CMS email
@@ -701,6 +727,7 @@ function formatDate(value: string) {
 }
 
 function DashboardOverview({
+  session,
   content,
   canViewSubmissions,
   canViewAnalytics,
@@ -709,6 +736,7 @@ function DashboardOverview({
   canManageGallery,
   onOpen,
 }: {
+  session: CmsSession;
   content: SiteContent;
   canViewSubmissions: boolean;
   canViewAnalytics: boolean;
@@ -745,6 +773,14 @@ function DashboardOverview({
 
   return (
     <div className="cms-dashboard">
+      <section className="cms-card cms-personal-dashboard">
+        <div>
+          <p className="cms-eyebrow">YOUR WORKSPACE</p>
+          <h2>Welcome{session.displayName ? `, ${session.displayName}` : ""}</h2>
+          <p>{session.roleName} · {session.email}</p>
+        </div>
+        <button className="cms-secondary-button" onClick={() => onOpen("account")}>View profile and security <ArrowUpRight size={15} /></button>
+      </section>
       <section className="cms-stat-grid" aria-label="Website summary">
         <StatCard icon={<Package size={19} />} label="Products" value={content.catalog.products.length} caption="In your collection" />
         <StatCard icon={<Images size={19} />} label="Gallery pieces" value={content.gallery.items.length} caption="Published images" />

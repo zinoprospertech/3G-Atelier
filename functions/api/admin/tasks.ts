@@ -69,10 +69,16 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
         updated_at: string;
       }>(),
       env.DB.prepare(
-        `SELECT email, display_name, job_title
+        `SELECT email, display_name, job_title, bio, avatar_url
          FROM cms_admins
          ORDER BY CASE WHEN display_name = '' THEN email ELSE display_name END`,
-      ).all<{ email: string; display_name: string; job_title: string }>(),
+      ).all<{
+        email: string;
+        display_name: string;
+        job_title: string;
+        bio: string;
+        avatar_url: string;
+      }>(),
     ]);
     const taskIds = tasks.results.map(({ id }) => id);
     const comments = taskIds.length
@@ -128,6 +134,8 @@ export const onRequestGet: PagesFunction<CmsEnv> = async ({ request, env }) => {
         email: member.email,
         displayName: member.display_name,
         jobTitle: member.job_title,
+        bio: member.bio,
+        avatarUrl: member.avatar_url,
       })),
     });
   } catch (error) {

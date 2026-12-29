@@ -140,6 +140,7 @@ export type SiteContent = {
 
 export type CmsSession = {
   email: string;
+  roleName: string;
   isSuperAdmin: boolean;
   permissions: CmsPermission[];
   displayName?: string;
