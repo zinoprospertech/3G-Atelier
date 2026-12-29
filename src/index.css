@@ -486,6 +486,16 @@ button{cursor:pointer}
 .not-found h1{margin:0;font-size:clamp(2rem,4vw,3.4rem)}
 .not-found p:not(.eyebrow){color:#5d535a}
 .tutorial-frame{width:min(100%,850px);aspect-ratio:16/9;border:0}
+.page-banner{min-height:145px}
+.page-banner-inner{padding:18px 24px}
+.contact-layout{padding:18px clamp(16px,3vw,30px)}
+.contact-form-card .contact-tab{padding:9px 10px}
+.contact-form-card .contact-tab-panel{padding:20px}
+.contact-form-card .public-form{gap:8px}
+.contact-form-card .field{margin-top:.15rem;padding:.38rem .55rem}
+.contact-form-card .form-field-label{font-size:.77rem}
+.site-footer-contact{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:22px clamp(20px,4vw,48px) 16px}
+.site-footer-contact>div:nth-child(1),.site-footer-contact>div:nth-child(3){display:none}
 @media(max-width:1000px){
   .value-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -533,6 +543,7 @@ button{cursor:pointer}
   .talk-panel{grid-template-columns:1fr;padding:20px}
   .talk-panel .eyebrow,.talk-panel h2,.talk-whatsapp{grid-column:auto}
   .site-footer{grid-template-columns:1fr;gap:22px;padding:32px 20px 18px}
+  .site-footer-contact{grid-template-columns:1fr;gap:14px;padding:22px 20px 16px}
   .site-copyright{grid-column:auto}
   .catalog-lightbox{max-width:96vw;padding:55px 42px 62px}
   .lightbox-image{width:calc(96vw - 84px);height:70vh}

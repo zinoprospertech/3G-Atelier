@@ -6,6 +6,7 @@ import {
   NavLink,
   Route,
   Routes,
+  useLocation,
 } from "react-router-dom";
 import { Menu } from "lucide-react";
 import { canonicalSitePath, isSitePagePublished } from "./cms";
@@ -17,6 +18,7 @@ const Admin = lazy(() => import("./pages/Admin"));
 
 function PublicSite() {
   const { content } = useContent();
+  const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const navigation = content.navigation.filter((item) =>
     isSitePagePublished(content.pageSettings, canonicalSitePath(item.path)),
@@ -80,7 +82,7 @@ function PublicSite() {
         <Route path="/privacy" element={<Privacy />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
-      <footer className="site-footer">
+      <footer className={pathname === "/contact-page" ? "site-footer site-footer-contact" : "site-footer"}>
         <div>
           <p className="eyebrow">VISIT</p>
           <h3>Location</h3>
