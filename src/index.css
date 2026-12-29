@@ -496,6 +496,7 @@ button{cursor:pointer}
 .contact-form-card .form-field-label{font-size:.77rem}
 .site-footer-contact{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:22px clamp(20px,4vw,48px) 16px}
 .site-footer-contact>div:nth-child(1),.site-footer-contact>div:nth-child(3){display:none}
+.site-footer-contact .footer-pages{display:flex;flex-wrap:wrap;gap:8px 14px}
 @media(max-width:1000px){
   .value-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
