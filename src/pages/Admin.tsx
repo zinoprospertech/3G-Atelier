@@ -48,6 +48,7 @@ import {
   type SiteContent,
   type SitePageSetting,
   navigationFromPageSettings,
+  sitePageDefaults,
 } from "../cms";
 import { useContent } from "../data/content-context";
 import { defaultContent } from "../data/default-content";
@@ -61,9 +62,17 @@ type Submission = {
   createdAt: string;
 };
 type OverviewSubmission = Submission & { type: FormKey };
+type SiteAnalytics = {
+  viewsLast7Days: number;
+  viewsPrevious7Days: number;
+  daily: Array<{ date: string; views: number }>;
+  topPages: Array<{ path: string; views: number }>;
+};
 type DashboardOverview = {
   submissionCounts: Record<FormKey, number> | null;
   recentSubmissions: OverviewSubmission[];
+  siteAnalytics: SiteAnalytics | null;
+  reviewCounts: { pending: number; approved: number; rejected: number } | null;
 };
 type MediaItem = { key: string; url: string; size: number; uploadedAt: string };
 type AdminPanel = "overview" | "content" | "submissions" | "reviews" | "admins" | "workspace" | "account";
@@ -389,6 +398,7 @@ export default function Admin() {
     account: { title: "Account settings", description: "Keep your CMS sign-in details secure." },
   };
   const canViewSubmissions = hasPermission(session, "submissions");
+  const canViewAnalytics = hasPermission(session, "site_analytics");
   const canDeleteSubmissions = hasPermission(session, "delete_submissions");
   const canModerateReviews = hasPermission(session, "review_moderation");
 
@@ -466,6 +476,8 @@ export default function Admin() {
             <DashboardOverview
               content={content}
               canViewSubmissions={canViewSubmissions}
+              canViewAnalytics={canViewAnalytics}
+              canModerateReviews={canModerateReviews}
               canManageCatalog={allowedSections.some(({ id }) => id === "catalog")}
               canManageGallery={allowedSections.some(({ id }) => id === "gallery")}
               onOpen={(panel, section) => {
@@ -691,12 +703,16 @@ function formatDate(value: string) {
 function DashboardOverview({
   content,
   canViewSubmissions,
+  canViewAnalytics,
+  canModerateReviews,
   canManageCatalog,
   canManageGallery,
   onOpen,
 }: {
   content: SiteContent;
   canViewSubmissions: boolean;
+  canViewAnalytics: boolean;
+  canModerateReviews: boolean;
   canManageCatalog: boolean;
   canManageGallery: boolean;
   onOpen: (panel: AdminPanel, section?: CmsSection) => void;
@@ -721,6 +737,11 @@ function DashboardOverview({
   const totalSubmissions = overview?.submissionCounts
     ? Object.values(overview.submissionCounts).reduce((total, count) => total + count, 0)
     : "—";
+  const analytics = overview?.siteAnalytics;
+  const highestDailyViews = Math.max(0, ...(analytics?.daily.map((day) => day.views) ?? []));
+  const weeklyChange = analytics && analytics.viewsPrevious7Days > 0
+    ? Math.round(((analytics.viewsLast7Days - analytics.viewsPrevious7Days) / analytics.viewsPrevious7Days) * 100)
+    : undefined;
 
   return (
     <div className="cms-dashboard">
@@ -730,6 +751,80 @@ function DashboardOverview({
         <StatCard icon={<Inbox size={19} />} label="Submissions" value={canViewSubmissions ? totalSubmissions : "—"} caption={canViewSubmissions ? "Across all forms" : "No access"} />
         <StatCard icon={<LayoutDashboard size={19} />} label="Navigation links" value={content.navigation.length} caption="Public site pages" />
       </section>
+
+      {canViewAnalytics && (
+        <section className="cms-card cms-analytics-panel">
+          <div className="cms-analytics-heading">
+            <div>
+              <p className="cms-eyebrow">PUBLIC SITE ANALYTICS</p>
+              <h2>Page views</h2>
+              <p>Daily totals for the last seven days. No visitor IDs are stored.</p>
+            </div>
+            <div className="cms-analytics-total">
+              <strong>{analytics ? analytics.viewsLast7Days.toLocaleString() : "—"}</strong>
+              <span>page views</span>
+              <small>
+                {weeklyChange === undefined
+                  ? "No previous-week baseline"
+                  : `${weeklyChange > 0 ? "+" : ""}${weeklyChange}% vs. previous 7 days`}
+              </small>
+            </div>
+          </div>
+          {error && <p className="cms-error" role="alert">{error}</p>}
+          {!analytics ? (
+            <p className="cms-empty-state">{overview ? "Analytics are not available to this account." : "Loading page-view totals…"}</p>
+          ) : (
+            <div className="cms-analytics-content">
+              <div className="cms-views-chart" role="list" aria-label="Daily page views for the last seven days">
+                {analytics.daily.map((day) => {
+                  const barHeight = highestDailyViews === 0
+                    ? 0
+                    : Math.max(5, (day.views / highestDailyViews) * 100);
+                  return (
+                    <div className="cms-view-day" key={day.date} role="listitem" aria-label={`${day.date}: ${day.views} page views`}>
+                      <span aria-hidden="true">{day.views.toLocaleString()}</span>
+                      <div className="cms-view-bar-track" aria-hidden="true">
+                        <span style={{ height: `${barHeight}%` }} />
+                      </div>
+                      <small aria-hidden="true">{new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" })}</small>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="cms-top-pages">
+                <h3>Most viewed pages</h3>
+                {analytics.topPages.length ? (
+                  <ol>
+                    {analytics.topPages.map((pageView) => (
+                      <li key={pageView.path}>
+                        <span>{sitePageDefaults.find((page) => page.path === pageView.path)?.label ?? pageView.path}</span>
+                        <strong>{pageView.views.toLocaleString()}</strong>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="cms-empty-state">Page totals will appear after visits are counted.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {canModerateReviews && overview?.reviewCounts && (
+        <section className="cms-card cms-review-metrics">
+          <div>
+            <p className="cms-eyebrow">MODERATION</p>
+            <h2>Review validation</h2>
+          </div>
+          <div className="cms-review-counts">
+            <span><strong>{overview.reviewCounts.pending}</strong> Pending</span>
+            <span><strong>{overview.reviewCounts.approved}</strong> Published</span>
+            <span><strong>{overview.reviewCounts.rejected}</strong> Rejected</span>
+          </div>
+          <button className="cms-text-button" onClick={() => onOpen("reviews")}>Open review queue <ArrowUpRight size={15} /></button>
+        </section>
+      )}
 
       <div className="cms-dashboard-grid">
         <section className="cms-card cms-recent-card">

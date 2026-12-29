@@ -576,7 +576,10 @@ export function Privacy() {
   return (
     <Page eyebrow="YOUR INFORMATION" title={content.pages.privacy.title}>
       <Section eyebrow="OUR APPROACH" title="Privacy matters." tone="cream">
-        <div className="section-narrow"><RichText value={content.pages.privacy.body} /></div>
+        <div className="section-narrow">
+          <RichText value={content.pages.privacy.body} />
+          <p>Page-view analytics are stored as daily totals by page; this site does not store visitor identifiers for analytics.</p>
+        </div>
       </Section>
     </Page>
   );

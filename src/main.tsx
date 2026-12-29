@@ -9,7 +9,7 @@ import {
   useLocation,
 } from "react-router-dom";
 import { Menu } from "lucide-react";
-import { canonicalSitePath, isSitePagePublished } from "./cms";
+import { canonicalSitePath, isSitePagePublished, sitePageDefaults } from "./cms";
 import { useContent, ContentProvider } from "./data/content-context";
 import { About, Book, Gallery, Home, Privacy, Reviews, Services, Sewing } from "./pages";
 import "./index.css";
@@ -20,12 +20,28 @@ function PublicSite() {
   const { content } = useContent();
   const { pathname } = useLocation();
   const normalizedPathname = pathname.replace(/\/+$/, "") || "/";
+  const analyticsPath = canonicalSitePath(normalizedPathname);
   const [menuOpen, setMenuOpen] = useState(false);
   const navigation = content.navigation.filter((item) =>
     isSitePagePublished(content.pageSettings, canonicalSitePath(item.path)),
   );
   const socialLinks = content.socialLinks.filter((link) => link.published);
   const showFittingLink = isSitePagePublished(content.pageSettings, "/contact-page");
+
+  useEffect(() => {
+    if (!sitePageDefaults.some((page) => page.path === analyticsPath)) return;
+    void fetch("/api/page-view", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: analyticsPath }),
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Page-view request failed with HTTP ${response.status}.`);
+      })
+      .catch((error: unknown) => {
+        console.warn("Could not record anonymous page-view totals.", error);
+      });
+  }, [analyticsPath]);
 
   useEffect(() => {
     if (!menuOpen) return;

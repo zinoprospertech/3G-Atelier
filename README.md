@@ -7,7 +7,7 @@
 
 ## Deploy
 1. `npx wrangler login`. Create the D1 database only if it does not exist, then put its ID in `wrangler.toml`.
-2. Apply all pending migrations with `npx wrangler d1 migrations apply atelier --remote`. Migration `0007` copies existing form submissions and review statuses into tables that support a five-minute duplicate window; it retains the original tables as backups.
+2. Apply all pending migrations with `npx wrangler d1 migrations apply atelier --remote`. Migration `0007` copies existing form submissions and review statuses into tables that support a five-minute duplicate window; it retains the original tables as backups. Migration `0008` adds daily aggregate page-view analytics.
 3. Push to GitHub. In Cloudflare, create a Pages project from the repository with build command `npm run build` and output directory `dist`.
 4. Create a Turnstile widget for the site. The public site key is in `.env.production`; add the private `TURNSTILE_SECRET_KEY` in Pages > Settings > Variables and Secrets, then redeploy. Never use test keys live.
 5. Custom domain: project > Custom domains.
@@ -19,10 +19,10 @@ The admin interface is at `/cms` (the existing `/admin` route remains available)
 2. The initial owner account is provisioned in D1 for the confirmed owner email. Sign in at `/cms` with the initial password provided during setup, then change it immediately.
 3. Passwords must be at least 8 characters. Add co-admins from **Admins & roles** and share their initial passwords privately; they can change them after signing in.
 4. Use the CMS to edit content and upload images. Images are stored in the existing D1 database and limited to 1 MiB each. Stay within Cloudflare's free D1 limits; uploads stop if those limits are reached.
-5. The dashboard summarizes products, gallery images, and recent form activity. Products and gallery entries have visual add/edit/remove forms; submissions can be searched and loaded in pages. Page prose uses a rich-text editor; navigation, form copy, SEO, social links, and video entries use structured fields rather than JSON. Home-page atelier standards are editable in **Site content > Home**. Only publish confirmed standards; do not add unverified years, awards, or customer counts.
+5. The dashboard summarizes products, gallery images, recent form activity, daily page views, popular pages, and review moderation counts for authorized roles. Analytics are stored as page-and-day totals without visitor identifiers. Products and gallery entries have visual add/edit/remove forms; submissions can be searched and loaded in pages. Page prose uses a rich-text editor; navigation, form copy, SEO, social links, and video entries use structured fields rather than JSON. Home-page atelier standards are editable in **Site content > Home**. Only publish confirmed standards; do not add unverified years, awards, or customer counts.
 6. The Services page reuses the editable home-page offers. The Reviews page displays only feedback that a customer explicitly agreed to share and an authorized reviewer approved. Video gallery entries use YouTube embed URLs; video files are not stored in D1. The contact page has separate Order & fitting, Feedback, Vendor registration, and Newsletter tabs. Product/service query prefill links remain supported.
 7. Add the confirmed Instagram, Facebook, and TikTok profile URLs in **Contact and social links** to show them in the public footer.
-8. Roles can separately grant submission viewing, submission deletion, and public-review moderation. Delegated administrators can manage only roles and administrators whose permissions are within their own access; the team area includes a recent activity log.
+8. Roles can separately grant site analytics, submission viewing, submission deletion, and public-review moderation. Delegated administrators can manage only roles and administrators whose permissions are within their own access; the team area includes a recent activity log.
 
 For local development, set `CMS_DEV_EMAIL` in `.dev.vars`; `npm run dev:full` enables a development-only identity bypass for that local run. Never set `CMS_LOCAL_DEV` in the Cloudflare Pages project. Set both random auth secrets in `.dev.vars` if you also want to test password sign-in.
 

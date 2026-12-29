@@ -3,6 +3,7 @@ export const cmsPermissions = [
   { id: "pages_navigation", label: "Pages and publishing", description: "Edit page copy, navigation, and publication status." },
   { id: "catalog", label: "Products and prices", description: "Manage product details, prices, and publication." },
   { id: "gallery", label: "Gallery and media", description: "Manage images, videos, and publication." },
+  { id: "site_analytics", label: "Site analytics", description: "View anonymous page-view totals and popular pages." },
   { id: "forms", label: "Form copy", description: "Edit public form labels and introductions." },
   { id: "seo", label: "SEO", description: "Edit search titles, descriptions, and preview images." },
   { id: "submissions", label: "View form submissions", description: "Read customer orders, inquiries, and feedback." },
